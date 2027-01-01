@@ -28,6 +28,8 @@ RULES: list[RuleSpec] = [
     RuleSpec("stub-implementation", "code-debt", "warn", "All", "Unfinished stub (`pass`, `...`, `NotImplementedError`, `todo!()`, `TODO: implement`, empty `{}`)."),
     RuleSpec("mutable-default-arg", "code-debt", "warn", "Python", "Function uses a mutable default argument (`[]`, `{}`, `set()`)."),
     RuleSpec("unreachable-code", "code-debt", "warn", "Python", "Dead statement after `return`, `raise`, `break`, or `continue`."),
+    RuleSpec("unused-import", "code-debt", "warn", "Python", "Imported symbol is never referenced in the module."),
+    RuleSpec("god-function", "code-debt", "warn", "Python", "Overly long or deeply nested function (>80 statements or nesting depth >=6)."),
 ]
 
 RULES_BY_ID: dict[str, RuleSpec] = {r.rule_id: r for r in RULES}

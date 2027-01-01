@@ -454,6 +454,48 @@ public class AppTest {
             self.assertTrue((root / ".cursorrules").is_file())
             self.assertTrue((root / "CLAUDE.md").is_file())
 
+    def test_v04_unused_import_god_function_markdown_and_mcp_tools(self) -> None:
+        from verity.mcp_server import handle_rpc_request
+
+        code = '''
+import os
+import sys
+
+def deep_nested(x):
+    if x > 0:
+        if x > 1:
+            if x > 2:
+                if x > 3:
+                    if x > 4:
+                        if x > 5:
+                            return sys.version
+    return "0"
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p = root / "complex.py"
+            p.write_text(code, encoding="utf-8")
+
+            md_buf = io.StringIO()
+            with redirect_stdout(md_buf):
+                main(["scan", str(root), "--format", "markdown", "--fail-on", "never"])
+            md = md_buf.getvalue()
+            self.assertIn("unused-import", md)
+            self.assertIn("god-function", md)
+
+            # MCP verity_fix & verity_baseline
+            (root / "dbg.py").write_text("def d():\n    breakpoint()\n", encoding="utf-8")
+            fix_resp = handle_rpc_request(
+                {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "verity_fix", "arguments": {"path": str(root)}}}
+            )
+            fix_data = json.loads(fix_resp["result"]["content"][0]["text"])
+            self.assertEqual(fix_data["fixed_count"], 1)
+
+            base_resp = handle_rpc_request(
+                {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "verity_baseline", "arguments": {"path": str(root)}}}
+            )
+            self.assertIn("Saved", base_resp["result"]["content"][0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

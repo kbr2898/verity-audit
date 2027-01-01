@@ -11,7 +11,7 @@ from verity.baseline import load_baseline, save_baseline
 from verity.config import load_config
 from verity.fixer import apply_safe_fixes
 from verity.mcp_server import serve_stdio
-from verity.reporters import format_html, format_json, format_sarif, format_text
+from verity.reporters import format_html, format_json, format_markdown, format_sarif, format_text
 from verity.rules import RULES
 from verity.scanner import collect_files, get_git_changed_lines, scan_files
 
@@ -67,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan_p.add_argument(
         "--format",
-        choices=["text", "json", "sarif", "html"],
+        choices=["text", "json", "sarif", "html", "markdown"],
         default="text",
         help="Output format",
     )
@@ -170,6 +170,66 @@ def _run_watch(target: Path, interval: float) -> int:
         return 0
 
 
+def _cmd_scan(args: argparse.Namespace) -> int:
+    target = Path(args.path).resolve()
+    if not target.exists():
+        print(f"Error: path does not exist: {target}", file=sys.stderr)
+        return 2
+
+    config = load_config(target)
+    if args.max_mocks is not None:
+        config.max_mocks_per_test = args.max_mocks
+    if args.ignore:
+        config.ignore_rules.update(r.strip() for r in args.ignore.split(",") if r.strip())
+
+    root_dir = target if target.is_dir() else target.parent
+    baseline_set: set[str] | None = None
+    if args.baseline:
+        bp = Path(args.baseline)
+        if not bp.is_absolute():
+            bp = root_dir / bp
+        baseline_set = load_baseline(bp)
+
+    changed_lines: dict[Path, set[int]] | None = None
+    try:
+        if args.staged or args.diff or args.base:
+            diff_map = get_git_changed_lines(root_dir, staged=args.staged, base=args.base)
+            files = sorted(diff_map.keys())
+            if not args.whole_file:
+                changed_lines = diff_map
+        else:
+            files = collect_files(target, config)
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    result = scan_files(
+        files,
+        config,
+        changed_lines=changed_lines,
+        baseline=baseline_set,
+        root=root_dir,
+    )
+
+    if args.format == "json":
+        print(format_json(result))
+    elif args.format == "sarif":
+        print(format_sarif(result))
+    elif args.format == "html":
+        print(format_html(result))
+    elif args.format == "markdown":
+        print(format_markdown(result))
+    else:
+        use_color = sys.stdout.isatty() and not args.no_color
+        print(format_text(result, use_color))
+
+    if args.fail_on == "error" and result.error_count > 0:
+        return 1
+    if args.fail_on == "warn" and (result.error_count > 0 or result.warn_count > 0):
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -248,61 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "scan":
-        target = Path(args.path).resolve()
-        if not target.exists():
-            print(f"Error: path does not exist: {target}", file=sys.stderr)
-            return 2
-
-        config = load_config(target)
-        if args.max_mocks is not None:
-            config.max_mocks_per_test = args.max_mocks
-        if args.ignore:
-            config.ignore_rules.update(r.strip() for r in args.ignore.split(",") if r.strip())
-
-        root_dir = target if target.is_dir() else target.parent
-        baseline_set: set[str] | None = None
-        if args.baseline:
-            bp = Path(args.baseline)
-            if not bp.is_absolute():
-                bp = root_dir / bp
-            baseline_set = load_baseline(bp)
-
-        changed_lines: dict[Path, set[int]] | None = None
-        try:
-            if args.staged or args.diff or args.base:
-                diff_map = get_git_changed_lines(root_dir, staged=args.staged, base=args.base)
-                files = sorted(diff_map.keys())
-                if not args.whole_file:
-                    changed_lines = diff_map
-            else:
-                files = collect_files(target, config)
-        except RuntimeError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            return 2
-
-        result = scan_files(
-            files,
-            config,
-            changed_lines=changed_lines,
-            baseline=baseline_set,
-            root=root_dir,
-        )
-
-        if args.format == "json":
-            print(format_json(result))
-        elif args.format == "sarif":
-            print(format_sarif(result))
-        elif args.format == "html":
-            print(format_html(result))
-        else:
-            use_color = sys.stdout.isatty() and not args.no_color
-            print(format_text(result, use_color))
-
-        if args.fail_on == "error" and result.error_count > 0:
-            return 1
-        if args.fail_on == "warn" and (result.error_count > 0 or result.warn_count > 0):
-            return 1
-        return 0
+        return _cmd_scan(args)
 
     return 0
 

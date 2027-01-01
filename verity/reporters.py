@@ -132,6 +132,24 @@ def format_sarif(result: ScanResult) -> str:
     return json.dumps(sarif, indent=2)
 
 
+def format_markdown(result: ScanResult) -> str:
+    if not result.findings:
+        return f"### Verity Audit: Passed\n\nScanned **{result.files_scanned}** file(s) — no fake-green tests or code debt found."
+    lines = [
+        "### Verity Audit Report",
+        "",
+        f"Scanned **{result.files_scanned}** file(s): **{result.error_count}** error(s), **{result.warn_count}** warning(s), **{result.info_count}** info.",
+        "",
+        "| Severity | Rule | Location | Message |",
+        "|---|---|---|---|",
+    ]
+    for f in result.findings:
+        loc = f"`{Path(f.file).name}:{f.line}`"
+        msg = f.message.replace("|", "\\|")
+        lines.append(f"| `{f.severity.value.upper()}` | `{f.rule_id}` | {loc} | {msg} |")
+    return "\n".join(lines)
+
+
 def format_html(result: ScanResult) -> str:
     rows_html: list[str] = []
     for f in result.findings:

@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Any
 
 from verity import __version__
+from verity.baseline import save_baseline
 from verity.config import load_config
+from verity.fixer import apply_safe_fixes
 from verity.rules import RULES
 from verity.scanner import collect_files, get_git_changed_lines, scan_files
 
@@ -42,6 +44,27 @@ _TOOLS = [
         "name": "verity_list_rules",
         "description": "List all Verity rules, severities, supported languages, and descriptions.",
         "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "verity_fix",
+        "description": "Safely remove debugger leftovers (breakpoint(), pdb.set_trace(), debugger;).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Directory or file path (default: .)"},
+                "dry_run": {"type": "boolean", "description": "Preview fixes without modifying files"},
+            },
+        },
+    },
+    {
+        "name": "verity_baseline",
+        "description": "Snapshot existing findings into .verity-baseline.json so only new issues fail.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Directory to baseline (default: .)"},
+            },
+        },
     },
 ]
 
@@ -87,6 +110,32 @@ def _run_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
     if name == "verity_list_rules":
         return {"content": [{"type": "text", "text": json.dumps([r.__dict__ for r in RULES], indent=2)}]}
+
+    if name == "verity_fix":
+        target = Path(str(arguments.get("path", "."))).resolve()
+        dry_run = bool(arguments.get("dry_run", False))
+        files = collect_files(target, load_config(target))
+        actions = apply_safe_fixes(files, dry_run=dry_run)
+        return {
+            "content": [
+                {
+                    "type": "text",
+                    "text": json.dumps(
+                        {"dry_run": dry_run, "fixed_count": len(actions), "actions": [a.__dict__ for a in actions]},
+                        indent=2,
+                    ),
+                }
+            ]
+        }
+
+    if name == "verity_baseline":
+        target = Path(str(arguments.get("path", "."))).resolve()
+        cfg = load_config(target)
+        res = scan_files(collect_files(target, cfg), cfg)
+        root_dir = target if target.is_dir() else target.parent
+        out_path = root_dir / ".verity-baseline.json"
+        count = save_baseline(out_path, res.findings, root_dir)
+        return {"content": [{"type": "text", "text": f"Saved {count} finding fingerprint(s) to {out_path}"}]}
 
     return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
 

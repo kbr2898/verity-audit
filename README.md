@@ -41,8 +41,9 @@ verity scan . --staged
 # Scan a PR diff against main, output SARIF for GitHub Code Scanning
 verity scan . --base main --format sarif --fail-on warn
 
-# Generate a self-contained HTML audit report
+# Generate a self-contained HTML audit report or Markdown PR summary
 verity scan . --format html > verity-report.html
+verity scan . --base main --format markdown
 
 # Safely remove debugger leftovers (breakpoint(), debugger;)
 verity fix . --dry-run
@@ -108,3 +109,5 @@ Suppress specific lines inline with `# verity: ignore` or `# verity: ignore[sile
 | `stub-implementation` | code-debt | `warn` | `pass`, `...`, `NotImplementedError`, `todo!()`, `TODO: implement`, empty `{}` |
 | `mutable-default-arg` | code-debt | `warn` | Python function with mutable default (`[]`, `{}`, `set()`) |
 | `unreachable-code` | code-debt | `warn` | Statements after `return`, `raise`, `break`, or `continue` |
+| `unused-import` | code-debt | `warn` | Imported Python symbol is never referenced in the module |
+| `god-function` | code-debt | `warn` | Overly long (>80 statements) or deeply nested (>=6) Python function |

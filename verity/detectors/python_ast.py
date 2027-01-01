@@ -163,6 +163,66 @@ def _fingerprint_function(
     )
 
 
+def _max_nesting_depth(node: ast.AST, depth: int = 0) -> int:
+    nested_types = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try)
+    best = depth
+    for child in ast.iter_child_nodes(node):
+        # In Python's AST, `elif` is an `ast.If` inside `parent.orelse` — treat it as flat.
+        is_elif = (
+            isinstance(node, ast.If)
+            and isinstance(child, ast.If)
+            and len(node.orelse) == 1
+            and node.orelse[0] is child
+        )
+        next_d = depth if is_elif else (depth + 1 if isinstance(child, nested_types) else depth)
+        best = max(best, _max_nesting_depth(child, next_d))
+    return best
+
+
+def _check_unused_imports(tree: ast.Module, file_str: str, lines: list[str], findings: list[Finding]) -> None:
+    if Path(file_str).name == "__init__.py":
+        return
+    imported: list[tuple[str, int]] = []
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                imported.append((bound, node.lineno))
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "__future__":
+                continue
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                bound = alias.asname or alias.name
+                imported.append((bound, node.lineno))
+
+    if not imported:
+        return
+
+    used_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            used_names.add(node.id)
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            used_names.add(node.value.id)
+
+    for name, lineno in imported:
+        if name not in used_names:
+            findings.append(
+                Finding(
+                    rule_id="unused-import",
+                    severity=Severity.WARN,
+                    category="code-debt",
+                    file=file_str,
+                    line=lineno,
+                    message=f"Unused import `{name}`.",
+                    suggestion="Remove the unused import.",
+                    snippet=_get_line_snippet(lines, lineno),
+                )
+            )
+
+
 def analyze_python_file(
     path: Path, source: str, max_mocks_per_test: int = 3
 ) -> tuple[list[Finding], list[FunctionFingerprint]]:
@@ -190,6 +250,7 @@ def analyze_python_file(
 
     in_test_file = is_test_file(path)
     test_fn_count = 0
+    _check_unused_imports(tree, file_str, lines, findings)
 
     for node in ast.walk(tree):
         # 1. Silent exception swallowing (anywhere)
@@ -255,6 +316,21 @@ def analyze_python_file(
             is_test_fn = in_test_file and node.name.startswith("test_")
 
             if not is_test_fn and not path.suffix == ".pyi":
+                stmt_count = _count_statements(node)
+                depth = _max_nesting_depth(node)
+                if stmt_count > 80 or depth >= 6:
+                    findings.append(
+                        Finding(
+                            rule_id="god-function",
+                            severity=Severity.WARN,
+                            category="code-debt",
+                            file=file_str,
+                            line=node.lineno,
+                            message=f"Function `{node.name}` is overly complex ({stmt_count} statements, max nesting {depth}).",
+                            suggestion="Split into smaller, single-purpose helper functions.",
+                            snippet=_get_line_snippet(lines, node.lineno),
+                        )
+                    )
                 fp = _fingerprint_function(node, file_str)
                 if fp is not None:
                     fingerprints.append(fp)
