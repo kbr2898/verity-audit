@@ -9,6 +9,7 @@ from verity import __version__
 from verity.config import load_config
 from verity.mcp_server import serve_stdio
 from verity.models import Severity
+from verity.rules import RULES, RULES_BY_ID
 from verity.scanner import ScanResult, collect_files, get_git_changed_lines, scan_files
 
 _COLORS = {
@@ -88,9 +89,10 @@ def _format_sarif(result: ScanResult) -> str:
 
     for f in result.findings:
         if f.rule_id not in rules_seen:
+            spec = RULES_BY_ID.get(f.rule_id)
             rules_seen[f.rule_id] = {
                 "id": f.rule_id,
-                "shortDescription": {"text": f.rule_id},
+                "shortDescription": {"text": spec.summary if spec else f.rule_id},
                 "help": {"text": f.suggestion},
             }
         results.append(
@@ -170,6 +172,9 @@ def build_parser() -> argparse.ArgumentParser:
     init_p.add_argument("path", nargs="?", default=".", help="Directory to initialize (default: .)")
     init_p.add_argument("--force", action="store_true", help="Overwrite existing .verity.toml")
 
+    rules_p = subparsers.add_parser("rules", help="List all supported Verity rules")
+    rules_p.add_argument("--format", choices=["text", "json"], default="text", help="Output format")
+
     subparsers.add_parser("mcp", help="Start Verity as a stdio MCP server for AI coding agents")
     subparsers.add_parser("agent-setup", help="Print drop-in instructions and MCP config for AI agents")
     return parser
@@ -211,6 +216,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "agent-setup":
         print(_AGENT_SNIPPET)
+        return 0
+
+    if args.command == "rules":
+        if args.format == "json":
+            print(json.dumps([r.__dict__ for r in RULES], indent=2))
+        else:
+            for r in RULES:
+                print(f"{r.rule_id:22} [{r.severity:5}] ({r.languages}) - {r.summary}")
         return 0
 
     if args.command == "init":

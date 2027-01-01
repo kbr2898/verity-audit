@@ -7,6 +7,7 @@ from typing import Any
 
 from verity import __version__
 from verity.config import load_config
+from verity.rules import RULES
 from verity.scanner import collect_files, get_git_changed_lines, scan_files
 
 _TOOLS = [
@@ -36,6 +37,11 @@ _TOOLS = [
                 "path": {"type": "string", "description": "Directory to initialize (default: .)"},
             },
         },
+    },
+    {
+        "name": "verity_list_rules",
+        "description": "List all Verity rules, severities, supported languages, and descriptions.",
+        "inputSchema": {"type": "object", "properties": {}},
     },
 ]
 
@@ -78,6 +84,9 @@ def _run_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if not cfg.exists():
             cfg.write_text("[verity]\nmax_mocks_per_test = 3\nignore_rules = []\nexclude = []\n", encoding="utf-8")
         return {"content": [{"type": "text", "text": f"Initialized {cfg}"}]}
+
+    if name == "verity_list_rules":
+        return {"content": [{"type": "text", "text": json.dumps([r.__dict__ for r in RULES], indent=2)}]}
 
     return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
 

@@ -340,6 +340,19 @@ public class AppTest {
         list_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tool_names = {t["name"] for t in list_resp["result"]["tools"]}
         self.assertIn("verity_scan", tool_names)
+        self.assertIn("verity_list_rules", tool_names)
+
+        rules_resp = handle_rpc_request(
+            {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "verity_list_rules", "arguments": {}}}
+        )
+        rules_json = json.loads(rules_resp["result"]["content"][0]["text"])
+        self.assertGreaterEqual(len(rules_json), 14)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main(["rules", "--format", "json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(json.loads(buf.getvalue())), len(rules_json))
 
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "test_bad.py"
