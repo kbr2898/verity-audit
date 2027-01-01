@@ -7,8 +7,14 @@ name = "verity-audit"
 version = "0.1.0"
 description = "Static & AST auditor for AI-generated code debt and fake-green tests"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/kbr2898/verity"
+Repository = "https://github.com/kbr2898/verity"
+Issues = "https://github.com/kbr2898/verity/issues"
 
 [project.scripts]
 verity = "verity.cli:main"
