@@ -1,8 +1,17 @@
 from __future__ import annotations
 
-import tomllib
+import ast
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+try:
+    import tomllib  # type: ignore[import-not-found]
+except ModuleNotFoundError:  # Python 3.10 fallback
+    try:
+        import tomli as tomllib  # type: ignore[import-not-found,no-redef]
+    except ModuleNotFoundError:
+        tomllib = None  # type: ignore[assignment]
 
 DEFAULT_IGNORE_DIRS = {
     ".git",
@@ -36,6 +45,23 @@ class ScanConfig:
     exclude_globs: list[str] = field(default_factory=list)
 
 
+def _parse_simple_toml(raw: str) -> dict[str, Any]:
+    """Minimal Python 3.10 fallback parser for `.verity.toml` when tomllib is unavailable."""
+    out: dict[str, Any] = {}
+    for line in raw.splitlines():
+        stripped = line.split("#", 1)[0].strip()
+        if not stripped or stripped.startswith("[") or "=" not in stripped:
+            continue
+        key, val = stripped.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        try:
+            out[key] = ast.literal_eval(val)
+        except (ValueError, SyntaxError):
+            continue
+    return {"verity": out}
+
+
 def load_config(start_dir: Path) -> ScanConfig:
     """Load `.verity.toml` from start_dir or its parents if present."""
     cfg = ScanConfig()
@@ -52,8 +78,12 @@ def load_config(start_dir: Path) -> ScanConfig:
         return cfg
 
     try:
-        data = tomllib.loads(config_path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
+        raw = config_path.read_text(encoding="utf-8")
+        if tomllib is not None:
+            data = tomllib.loads(raw)
+        else:
+            data = _parse_simple_toml(raw)
+    except (OSError, ValueError):
         return cfg
 
     verity_sec = data.get("verity", data)
