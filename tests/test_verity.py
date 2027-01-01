@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from verity.cli import main
+from verity.config import ScanConfig, load_config
+from verity.detectors.js_ts import analyze_js_ts_file
+from verity.detectors.python_ast import analyze_python_file
+from verity.scanner import scan_files
+
+
+class TestPythonDetectors(unittest.TestCase):
+    def test_catches_fake_green_python_tests(self) -> None:
+        code = '''
+import pytest
+from unittest.mock import MagicMock
+
+def test_no_assertions():
+    x = 1 + 2
+    print(x)
+
+def test_tautology():
+    val = 42
+    assert True
+    assert val == val
+
+def test_weak_only():
+    res = {"ok": True}
+    assert res is not None
+
+def test_mock_only():
+    svc = MagicMock()
+    svc.run()
+    svc.run.assert_called_once()
+
+def test_swallowed_error():
+    try:
+        1 / 0
+    except Exception:
+        pass
+    assert 1 == 2
+
+@pytest.mark.skip(reason="broken")
+def test_skipped():
+    assert 1 == 2
+
+def test_over_mocked():
+    a = MagicMock()
+    b = MagicMock()
+    c = MagicMock()
+    d = MagicMock()
+    assert a.value == 1
+'''
+        findings, _ = analyze_python_file(Path("tests/test_sample.py"), code, max_mocks_per_test=3)
+        rules = {f.rule_id for f in findings}
+        self.assertIn("no-assertions", rules)
+        self.assertIn("tautological-assert", rules)
+        self.assertIn("weak-assert-only", rules)
+        self.assertIn("mock-only-test", rules)
+        self.assertIn("swallowed-test-error", rules)
+        self.assertIn("skipped-test", rules)
+        self.assertIn("over-mocked-test", rules)
+
+    def test_clean_python_test_has_zero_findings(self) -> None:
+        code = '''
+def add(a, b):
+    return a + b
+
+def test_add_works():
+    result = add(2, 3)
+    assert result == 5
+'''
+        findings, _ = analyze_python_file(Path("tests/test_clean.py"), code)
+        self.assertEqual(findings, [])
+
+    def test_catches_python_code_debt(self) -> None:
+        code = '''
+def risky():
+    try:
+        do_thing()
+    except Exception:
+        pass
+
+def stubby():
+    raise NotImplementedError("todo")
+
+def dead_code(x):
+    return x + 1
+    y = x + 2
+    return y
+
+def debugging():
+    breakpoint()
+    return 1
+'''
+        findings, _ = analyze_python_file(Path("src/app.py"), code)
+        rules = {f.rule_id for f in findings}
+        self.assertIn("silent-except", rules)
+        self.assertIn("stub-implementation", rules)
+        self.assertIn("unreachable-code", rules)
+        self.assertIn("debug-leftover", rules)
+
+
+class TestJsTsDetectors(unittest.TestCase):
+    def test_catches_js_fake_green_and_debt(self) -> None:
+        code = '''
+it("does nothing", () => {
+  const x = 1 + 1;
+});
+
+test("tautology", () => {
+  expect(true).toBe(true);
+});
+
+test("weak only", () => {
+  const res = getData();
+  expect(res).toBeDefined();
+});
+
+it.skip("skipped", () => {
+  expect(1).toBe(2);
+});
+
+function broken() {
+  try {
+    run();
+  } catch (err) {
+    // ignore
+  }
+  debugger;
+}
+'''
+        findings, _ = analyze_js_ts_file(Path("src/app.test.ts"), code)
+        rules = {f.rule_id for f in findings}
+        self.assertIn("no-assertions", rules)
+        self.assertIn("tautological-assert", rules)
+        self.assertIn("weak-assert-only", rules)
+        self.assertIn("skipped-test", rules)
+        self.assertIn("swallowed-test-error", rules)
+        self.assertIn("debug-leftover", rules)
+
+    def test_catches_js_empty_stub_and_duplicates(self) -> None:
+        ts_a = '''
+export function emptyStub() {
+  // nothing here
+}
+
+export function calcDiscount(price, rate) {
+  const clean = Math.max(0, price);
+  const fee = clean * rate;
+  const total = clean - fee;
+  if (total < 0) return 0;
+  return total;
+}
+'''
+        ts_b = '''
+export function computeFee(amount, pct) {
+  const base = Math.max(0, amount);
+  const delta = base * pct;
+  const finalVal = base - delta;
+  if (finalVal < 0) return 0;
+  return finalVal;
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = Path(tmp) / "a.ts"
+            p2 = Path(tmp) / "b.ts"
+            p1.write_text(ts_a, encoding="utf-8")
+            p2.write_text(ts_b, encoding="utf-8")
+            result = scan_files([p1, p2], ScanConfig())
+            rules = {f.rule_id for f in result.findings}
+            self.assertIn("stub-implementation", rules)
+            self.assertIn("duplicate-logic", rules)
+
+
+class TestConfigSuppressionAndSarif(unittest.TestCase):
+    def test_inline_suppression_and_hunk_filtering(self) -> None:
+        code = '''
+def a():
+    try:
+        work()
+    except Exception:  # verity: ignore[silent-except]
+        pass
+
+def b():
+    try:
+        other()
+    except Exception:
+        pass
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "mod.py"
+            p.write_text(code, encoding="utf-8")
+            # Full scan: line 5 suppressed, line 11 reported
+            res_full = scan_files([p], ScanConfig())
+            self.assertEqual([f.line for f in res_full.findings], [11])
+
+            # Hunk filter excluding line 11 -> 0 findings
+            res_hunk = scan_files([p], ScanConfig(), changed_lines={p.resolve(): {2, 3}})
+            self.assertEqual(res_hunk.findings, [])
+
+    def test_toml_config_and_sarif_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".verity.toml").write_text(
+                '[verity]\nmax_mocks_per_test = 5\nignore_rules = ["stub-implementation"]\n',
+                encoding="utf-8",
+            )
+            cfg = load_config(root)
+            self.assertEqual(cfg.max_mocks_per_test, 5)
+            self.assertIn("stub-implementation", cfg.ignore_rules)
+
+            bad = root / "test_bad.py"
+            bad.write_text("def test_empty():\n    x = 1\n", encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                exit_code = main(["scan", str(root), "--format", "sarif", "--fail-on", "error"])
+            self.assertEqual(exit_code, 1)
+            sarif = json.loads(buf.getvalue())
+            self.assertEqual(sarif["version"], "2.1.0")
+            self.assertEqual(sarif["runs"][0]["results"][0]["ruleId"], "no-assertions")
+
+    def test_skips_vendor_and_minified_files(self) -> None:
+        from verity.scanner import collect_files
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "vendor" / "lib").mkdir(parents=True)
+            (root / "vendor" / "lib" / "pkg.js").write_text("try{}catch(e){}", encoding="utf-8")
+            (root / "app.min.js").write_text("try{}catch(e){}", encoding="utf-8")
+            (root / "app.js").write_text("export const x = 1;\n", encoding="utf-8")
+            collected = collect_files(root, ScanConfig())
+            self.assertEqual([p.name for p in collected], ["app.js"])
+
+
+if __name__ == "__main__":
+    unittest.main()

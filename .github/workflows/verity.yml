@@ -1,0 +1,38 @@
+name: Verity Audit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verity:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install verity
+        run: pip install .
+
+      - name: Run verity on PR diff (SARIF)
+        if: github.event_name == 'pull_request'
+        run: verity scan . --base ${{ github.base_ref }} --format sarif --fail-on error > verity.sarif
+
+      - name: Run verity on push
+        if: github.event_name == 'push'
+        run: verity scan . --fail-on error
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always() && github.event_name == 'pull_request'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: verity.sarif

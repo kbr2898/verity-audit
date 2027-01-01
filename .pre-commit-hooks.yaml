@@ -1,0 +1,6 @@
+- id: verity
+  name: Verity (AI Code Debt & Fake-Green Test Auditor)
+  description: Audit staged changes for AI-generated code debt and fake-green tests
+  entry: verity scan . --staged --fail-on error
+  language: python
+  pass_filenames: false
