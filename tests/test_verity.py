@@ -536,6 +536,18 @@ export function Widget() {
         self.assertEqual(rules.count("unused-import"), 2)  # unusedEffect & unusedDefault (React exempt)
         self.assertIn("unreachable-code", rules)
 
+    def test_v07_treesitter_fallback_and_doctor_output(self) -> None:
+        from verity.detectors.treesitter_backend import HAS_TREESITTER, analyze_js_with_treesitter, treesitter_status
+
+        status = treesitter_status()
+        res = analyze_js_with_treesitter(Path("app.js"), "const x = 1;\n")
+        if HAS_TREESITTER:
+            self.assertEqual(status, "available (tree-sitter)")
+            self.assertEqual(res, [])
+        else:
+            self.assertEqual(status, "fallback (zero-dep regex/brace)")
+            self.assertIsNone(res)
+
 
 if __name__ == "__main__":
     unittest.main()

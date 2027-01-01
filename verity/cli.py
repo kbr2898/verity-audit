@@ -9,6 +9,7 @@ from pathlib import Path
 from verity import __version__
 from verity.baseline import load_baseline, save_baseline
 from verity.config import load_config
+from verity.detectors.treesitter_backend import treesitter_status
 from verity.fixer import apply_safe_fixes
 from verity.mcp_server import serve_stdio
 from verity.reporters import format_html, format_json, format_markdown, format_sarif, format_text
@@ -258,6 +259,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     print(f"  Baseline file  : {'found' if has_base else 'not found (optional: `verity baseline`)'}")
     print(f"  GitHub CI dir  : {'found' if has_ci else 'not found'}")
     print(f"  Agent guide    : {'found' if has_agents else 'not found (run `verity agent-setup --write .`)'}")
+    print(f"  JS/TS parser   : {treesitter_status()}")
     print(f"  Supported files: {len(files)}")
     return 0
 

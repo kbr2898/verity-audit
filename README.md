@@ -28,6 +28,8 @@ Zero external dependencies. Supports **Python, TypeScript/JavaScript, Go, Rust, 
 
 ```bash
 pip install git+https://github.com/kbr2898/verity-audit.git
+# Optional tree-sitter AST backend for JS:
+# pip install "verity-audit[treesitter] @ git+https://github.com/kbr2898/verity-audit.git"
 # Or run without installing permanently via uv:
 # uvx --from git+https://github.com/kbr2898/verity-audit.git verity scan .
 

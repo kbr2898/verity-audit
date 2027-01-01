@@ -6,6 +6,7 @@ from pathlib import Path
 
 from verity.detectors.common import extract_brace_block as _extract_brace_block
 from verity.detectors.python_ast import FunctionFingerprint
+from verity.detectors.treesitter_backend import analyze_js_with_treesitter
 from verity.models import Finding, Severity
 
 _TEST_CALL_RE = re.compile(r"\b(it|test)\s*\(\s*(['\"`])(.+?)\2\s*,")
@@ -160,6 +161,14 @@ def analyze_js_ts_file(
     in_test = is_js_test_file(path)
 
     _check_js_unused_imports(path, source, lines, findings)
+
+    ts_findings = analyze_js_with_treesitter(path, source)
+    if ts_findings is not None:
+        # Merge tree-sitter AST findings without duplicating regex hits on same (rule, line)
+        seen_ts = {(f.rule_id, f.line) for f in findings}
+        for tf in ts_findings:
+            if (tf.rule_id, tf.line) not in seen_ts:
+                findings.append(tf)
 
     # Silent catch blocks
     for m in _EMPTY_CATCH_RE.finditer(source):
