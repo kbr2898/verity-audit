@@ -66,12 +66,16 @@ def _format_text(result: ScanResult, use_color: bool) -> str:
 
 
 def _format_json(result: ScanResult) -> str:
+    by_category: dict[str, int] = {}
+    for f in result.findings:
+        by_category[f.category] = by_category.get(f.category, 0) + 1
     payload = {
         "files_scanned": result.files_scanned,
         "summary": {
             "errors": result.error_count,
             "warnings": result.warn_count,
             "info": result.info_count,
+            "by_category": by_category,
         },
         "findings": [f.to_dict() for f in result.findings],
     }

@@ -368,6 +368,12 @@ public class AppTest {
             data = json.loads(call_resp["result"]["content"][0]["text"])
             self.assertEqual(data["summary"]["errors"], 1)
 
+            json_buf = io.StringIO()
+            with redirect_stdout(json_buf):
+                main(["scan", tmp, "--format", "json", "--fail-on", "never"])
+            cli_data = json.loads(json_buf.getvalue())
+            self.assertEqual(cli_data["summary"]["by_category"]["fake-green-test"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,22 @@
 # Verity
 
+[![CI](https://github.com/kbr2898/verity/actions/workflows/ci.yml/badge.svg)](https://github.com/kbr2898/verity/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 **Catch AI-generated code debt and "fake green" tests across any language and AI coding agent before they hit `main`.**
+
+```text
+ERROR tests/test_auth.py:14 [no-assertions] Test `test_refresh_token` has zero assertions (fake-green test).
+      | def test_refresh_token():
+      fix: Add meaningful assertions verifying return values, state changes, or raised exceptions.
+ERROR src/api.ts:42 [silent-except] Empty catch block silently swallows errors.
+      | } catch (err) {
+      fix: Log/handle the error or re-throw it.
+WARN  src/billing.py:88 [duplicate-logic] Function `calc_tax` is structurally identical to `compute_tax` at src/utils.py:19.
+      | def calc_tax(amount, rate):
+      fix: Extract or reuse the existing helper instead of duplicating logic.
+```
 
 AI coding assistants (Claude Code, Cursor, Codex, Antigravity, Windsurf, Copilot) make it fast to generate code and tests — and just as fast to introduce silent regressions:
 - **Fake-green tests**: tests with zero assertions, tautological asserts (`assert True`), weak existence-only asserts (`assert res is not None`), mock-only tests, swallowed exceptions, skipped tests, or over-mocked tests.
