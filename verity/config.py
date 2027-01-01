@@ -56,6 +56,7 @@ def _parse_simple_toml(raw: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     custom_list: list[dict[str, Any]] = []
     current_custom: dict[str, Any] | None = None
+    current_subtable: dict[str, Any] | None = None
 
     for line in raw.splitlines():
         stripped = line.split("#", 1)[0].strip()
@@ -63,10 +64,17 @@ def _parse_simple_toml(raw: str) -> dict[str, Any]:
             continue
         if stripped == "[[verity.custom_rules]]":
             current_custom = {}
+            current_subtable = None
             custom_list.append(current_custom)
             continue
-        if stripped.startswith("["):
+        if stripped.startswith("[") and stripped.endswith("]"):
             current_custom = None
+            sec_name = stripped[1:-1].strip()
+            if sec_name.startswith("verity."):
+                sub_key = sec_name.split(".", 1)[1]
+                current_subtable = out.setdefault(sub_key, {})
+            else:
+                current_subtable = None
             continue
         if "=" not in stripped:
             continue
@@ -79,6 +87,8 @@ def _parse_simple_toml(raw: str) -> dict[str, Any]:
             continue
         if current_custom is not None:
             current_custom[key] = parsed
+        elif current_subtable is not None:
+            current_subtable[key] = parsed
         else:
             out[key] = parsed
 
