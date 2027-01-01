@@ -7,8 +7,8 @@ Thanks for helping make **Verity** better at catching AI-generated code debt and
 Verity has **zero external runtime dependencies** (Python 3.10+ only).
 
 ```bash
-git clone https://github.com/kbr2898/verity.git
-cd verity
+git clone https://github.com/kbr2898/verity-audit.git
+cd verity-audit
 pip install -e .
 python -m unittest discover -s tests -v
 ```

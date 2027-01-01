@@ -1,6 +1,6 @@
 # Verity
 
-[![CI](https://github.com/kbr2898/verity/actions/workflows/ci.yml/badge.svg)](https://github.com/kbr2898/verity/actions/workflows/ci.yml)
+[![CI](https://github.com/kbr2898/verity-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/kbr2898/verity-audit/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -27,7 +27,7 @@ Zero external dependencies. Supports **Python, TypeScript/JavaScript, Go, Rust, 
 ## Quickstart
 
 ```bash
-pip install git+https://github.com/kbr2898/verity.git
+pip install git+https://github.com/kbr2898/verity-audit.git
 
 # Create a starter .verity.toml
 verity init

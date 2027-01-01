@@ -12,9 +12,9 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/kbr2898/verity"
-Repository = "https://github.com/kbr2898/verity"
-Issues = "https://github.com/kbr2898/verity/issues"
+Homepage = "https://github.com/kbr2898/verity-audit"
+Repository = "https://github.com/kbr2898/verity-audit"
+Issues = "https://github.com/kbr2898/verity-audit/issues"
 
 [project.scripts]
 verity = "verity.cli:main"
