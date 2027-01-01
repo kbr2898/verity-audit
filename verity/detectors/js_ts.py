@@ -126,6 +126,19 @@ def analyze_js_ts_file(
                 )
             else:
                 stmt_lines = [ln for ln in inner.splitlines() if ln.strip()]
+                if len(stmt_lines) > 80:
+                    findings.append(
+                        Finding(
+                            rule_id="god-function",
+                            severity=Severity.WARN,
+                            category="code-debt",
+                            file=file_str,
+                            line=line,
+                            message=f"Function `{fn_name}` is overly long ({len(stmt_lines)} lines).",
+                            suggestion="Split into smaller, single-purpose helper functions.",
+                            snippet=lines[line - 1].strip() if line <= len(lines) else "",
+                        )
+                    )
                 if len(stmt_lines) >= 5:
                     norm = _normalize_js_block(block)
                     ast_hash = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]

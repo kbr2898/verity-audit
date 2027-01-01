@@ -496,6 +496,29 @@ def deep_nested(x):
             )
             self.assertIn("Saved", base_resp["result"]["content"][0]["text"])
 
+    def test_v05_parallel_scan_doctor_and_js_god_function(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Create 10 files to trigger ThreadPoolExecutor path
+            for i in range(9):
+                (root / f"mod_{i}.py").write_text(f"def fn_{i}(x):\n    return x + {i}\n", encoding="utf-8")
+            long_js = "export function huge() {\n" + "".join(f"  const v{i} = {i};\n" for i in range(85)) + "  return v0;\n}\n"
+            (root / "huge.ts").write_text(long_js, encoding="utf-8")
+
+            j_buf = io.StringIO()
+            with redirect_stdout(j_buf):
+                rc = main(["scan", str(root), "--jobs", "4", "--format", "json", "--fail-on", "warn"])
+            self.assertEqual(rc, 1)
+            data = json.loads(j_buf.getvalue())
+            self.assertEqual(data["files_scanned"], 10)
+            self.assertEqual(data["findings"][0]["rule_id"], "god-function")
+
+            d_buf = io.StringIO()
+            with redirect_stdout(d_buf):
+                d_rc = main(["doctor", str(root)])
+            self.assertEqual(d_rc, 0)
+            self.assertIn("Supported files: 10", d_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

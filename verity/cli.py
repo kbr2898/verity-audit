@@ -88,7 +88,16 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         help="Comma-separated rule IDs to ignore (e.g. stub-implementation,over-mocked-test)",
     )
+    scan_p.add_argument(
+        "--jobs",
+        type=int,
+        default=None,
+        help="Parallel worker threads for large codebases (default: auto)",
+    )
     scan_p.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
+
+    doc_p = subparsers.add_parser("doctor", help="Check repository setup, config, baseline, and CI readiness")
+    doc_p.add_argument("path", nargs="?", default=".", help="Repository path (default: .)")
 
     base_p = subparsers.add_parser("baseline", help="Snapshot existing findings into .verity-baseline.json")
     base_p.add_argument("path", nargs="?", default=".", help="Directory to baseline (default: .)")
@@ -209,6 +218,7 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         changed_lines=changed_lines,
         baseline=baseline_set,
         root=root_dir,
+        jobs=args.jobs,
     )
 
     if args.format == "json":
@@ -230,12 +240,73 @@ def _cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    target = Path(args.path).resolve()
+    if not target.is_dir():
+        print(f"Error: directory does not exist: {target}", file=sys.stderr)
+        return 2
+    cfg = load_config(target)
+    files = collect_files(target, cfg)
+    has_git = (target / ".git").exists()
+    has_cfg = (target / ".verity.toml").is_file()
+    has_base = (target / ".verity-baseline.json").is_file()
+    has_ci = (target / ".github" / "workflows").is_dir()
+    has_agents = any((target / f).is_file() for f in ("AGENTS.md", ".cursorrules", "CLAUDE.md"))
+    print(f"Verity {__version__} Doctor — {target}")
+    print(f"  Git repository : {'yes' if has_git else 'no'}")
+    print(f"  .verity.toml   : {'found' if has_cfg else 'not found (run `verity init`)'}")
+    print(f"  Baseline file  : {'found' if has_base else 'not found (optional: `verity baseline`)'}")
+    print(f"  GitHub CI dir  : {'found' if has_ci else 'not found'}")
+    print(f"  Agent guide    : {'found' if has_agents else 'not found (run `verity agent-setup --write .`)'}")
+    print(f"  Supported files: {len(files)}")
+    return 0
+
+
+def _cmd_baseline(args: argparse.Namespace) -> int:
+    target = Path(args.path).resolve()
+    if not target.exists():
+        print(f"Error: path does not exist: {target}", file=sys.stderr)
+        return 2
+    config = load_config(target)
+    files = collect_files(target, config)
+    result = scan_files(files, config)
+    out_path = Path(args.output)
+    if not out_path.is_absolute():
+        out_path = (target if target.is_dir() else target.parent) / out_path
+    count = save_baseline(out_path, result.findings, target if target.is_dir() else target.parent)
+    print(f"Saved {count} finding fingerprint(s) to {out_path}")
+    return 0
+
+
+def _cmd_fix(args: argparse.Namespace) -> int:
+    target = Path(args.path).resolve()
+    if not target.exists():
+        print(f"Error: path does not exist: {target}", file=sys.stderr)
+        return 2
+    config = load_config(target)
+    files = collect_files(target, config)
+    actions = apply_safe_fixes(files, dry_run=args.dry_run)
+    prefix = "[dry-run] " if args.dry_run else ""
+    for act in actions:
+        print(f"{prefix}Removed `{act.removed_text}` at {act.file}:{act.line}")
+    print(f"{prefix}Fixed {len(actions)} debugger leftover(s) across {len(files)} file(s).")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    if args.command == "doctor":
+        return _cmd_doctor(args)
     if args.command == "mcp":
         return serve_stdio()
+    if args.command == "baseline":
+        return _cmd_baseline(args)
+    if args.command == "fix":
+        return _cmd_fix(args)
+    if args.command == "scan":
+        return _cmd_scan(args)
 
     if args.command == "agent-setup":
         if args.write:
@@ -277,38 +348,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: path does not exist: {target}", file=sys.stderr)
             return 2
         return _run_watch(target, args.interval)
-
-    if args.command == "baseline":
-        target = Path(args.path).resolve()
-        if not target.exists():
-            print(f"Error: path does not exist: {target}", file=sys.stderr)
-            return 2
-        config = load_config(target)
-        files = collect_files(target, config)
-        result = scan_files(files, config)
-        out_path = Path(args.output)
-        if not out_path.is_absolute():
-            out_path = (target if target.is_dir() else target.parent) / out_path
-        count = save_baseline(out_path, result.findings, target if target.is_dir() else target.parent)
-        print(f"Saved {count} finding fingerprint(s) to {out_path}")
-        return 0
-
-    if args.command == "fix":
-        target = Path(args.path).resolve()
-        if not target.exists():
-            print(f"Error: path does not exist: {target}", file=sys.stderr)
-            return 2
-        config = load_config(target)
-        files = collect_files(target, config)
-        actions = apply_safe_fixes(files, dry_run=args.dry_run)
-        prefix = "[dry-run] " if args.dry_run else ""
-        for act in actions:
-            print(f"{prefix}Removed `{act.removed_text}` at {act.file}:{act.line}")
-        print(f"{prefix}Fixed {len(actions)} debugger leftover(s) across {len(files)} file(s).")
-        return 0
-
-    if args.command == "scan":
-        return _cmd_scan(args)
 
     return 0
 

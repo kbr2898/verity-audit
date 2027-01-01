@@ -55,6 +55,9 @@ verity scan . --baseline .verity-baseline.json --fail-on error
 
 # Watch directory live while coding or running AI agents
 verity watch .
+
+# Check repository readiness, config, baseline, and CI setup
+verity doctor .
 ```
 
 ## Use With Any AI Coding Agent (MCP & `AGENTS.md`)
@@ -110,4 +113,4 @@ Suppress specific lines inline with `# verity: ignore` or `# verity: ignore[sile
 | `mutable-default-arg` | code-debt | `warn` | Python function with mutable default (`[]`, `{}`, `set()`) |
 | `unreachable-code` | code-debt | `warn` | Statements after `return`, `raise`, `break`, or `continue` |
 | `unused-import` | code-debt | `warn` | Imported Python symbol is never referenced in the module |
-| `god-function` | code-debt | `warn` | Overly long (>80 statements) or deeply nested (>=6) Python function |
+| `god-function` | code-debt | `warn` | Overly long (>80 statements/lines) or deeply nested (>=6) function |

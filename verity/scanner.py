@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -183,12 +185,61 @@ def _is_suppressed(lines: list[str], lineno: int, rule_id: str) -> bool:
     return False
 
 
+def _analyze_single_file(
+    path: Path, cfg: ScanConfig
+) -> tuple[str, list[str], list[Finding], list[FunctionFingerprint], str] | None:
+    try:
+        source = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+    lines = source.splitlines()
+    ext = path.suffix.lower()
+    lang = _LANG_BY_EXT.get(ext, "Other")
+    findings: list[Finding] = []
+    fps: list[FunctionFingerprint] = []
+
+    if ext in PYTHON_EXTS:
+        f_list, fps = analyze_python_file(path, source, max_mocks_per_test=cfg.max_mocks_per_test)
+        findings.extend(f_list)
+        findings.extend(scan_universal_rules(path, source, is_test=is_test_file(path)))
+    elif ext in JS_TS_EXTS:
+        f_list, fps = analyze_js_ts_file(path, source, max_mocks_per_test=cfg.max_mocks_per_test)
+        findings.extend(f_list)
+        findings.extend(scan_universal_rules(path, source, is_test=is_js_test_file(path)))
+    elif ext in GO_EXTS:
+        findings, fps = analyze_go_file(path, source)
+    elif ext in RUST_EXTS:
+        findings, fps = analyze_rust_file(path, source)
+    elif ext in JVM_CS_EXTS:
+        findings.extend(analyze_jvm_cs_file(path, source))
+    elif ext in RUBY_EXTS:
+        findings.extend(analyze_ruby_file(path, source))
+    elif ext in PHP_EXTS:
+        findings.extend(analyze_php_file(path, source))
+    elif ext in SWIFT_EXTS:
+        findings.extend(analyze_swift_file(path, source))
+    elif ext in DART_EXTS:
+        findings.extend(analyze_dart_file(path, source))
+    elif ext in SHELL_EXTS:
+        findings.extend(analyze_shell_file(path, source))
+    elif ext in OTHER_CODE_EXTS:
+        is_t = "test" in path.name.lower() or "spec" in path.name.lower()
+        findings.extend(scan_universal_rules(path, source, is_test=is_t))
+
+    if cfg.custom_rules:
+        findings.extend(run_custom_rules(path, source, cfg.custom_rules))
+
+    return str(path), lines, findings, fps, lang
+
+
 def scan_files(
     files: list[Path],
     config: ScanConfig | None = None,
     changed_lines: dict[Path, set[int]] | None = None,
     baseline: set[str] | None = None,
     root: Path | None = None,
+    jobs: int | None = None,
 ) -> ScanResult:
     cfg = config or ScanConfig()
     all_findings: list[Finding] = []
@@ -196,57 +247,21 @@ def scan_files(
     file_lines_cache: dict[str, list[str]] = {}
     files_by_language: dict[str, int] = {}
 
-    for path in files:
-        try:
-            source = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+    worker_count = jobs if jobs is not None else min(8, os.cpu_count() or 1)
+    if worker_count > 1 and len(files) >= 8:
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            results = list(pool.map(lambda p: _analyze_single_file(p, cfg), files))
+    else:
+        results = [_analyze_single_file(p, cfg) for p in files]
+
+    for item in results:
+        if item is None:
             continue
-
-        file_lines_cache[str(path)] = source.splitlines()
-        ext = path.suffix.lower()
-        lang = _LANG_BY_EXT.get(ext, "Other")
+        file_str, lines, f_list, fps, lang = item
+        file_lines_cache[file_str] = lines
         files_by_language[lang] = files_by_language.get(lang, 0) + 1
-
-        if ext in PYTHON_EXTS:
-            findings, fps = analyze_python_file(
-                path, source, max_mocks_per_test=cfg.max_mocks_per_test
-            )
-            all_findings.extend(findings)
-            all_findings.extend(scan_universal_rules(path, source, is_test=is_test_file(path)))
-            all_fingerprints.extend(fps)
-        elif ext in JS_TS_EXTS:
-            findings, fps = analyze_js_ts_file(
-                path, source, max_mocks_per_test=cfg.max_mocks_per_test
-            )
-            all_findings.extend(findings)
-            all_findings.extend(scan_universal_rules(path, source, is_test=is_js_test_file(path)))
-            all_fingerprints.extend(fps)
-        elif ext in GO_EXTS:
-            findings, fps = analyze_go_file(path, source)
-            all_findings.extend(findings)
-            all_fingerprints.extend(fps)
-        elif ext in RUST_EXTS:
-            findings, fps = analyze_rust_file(path, source)
-            all_findings.extend(findings)
-            all_fingerprints.extend(fps)
-        elif ext in JVM_CS_EXTS:
-            all_findings.extend(analyze_jvm_cs_file(path, source))
-        elif ext in RUBY_EXTS:
-            all_findings.extend(analyze_ruby_file(path, source))
-        elif ext in PHP_EXTS:
-            all_findings.extend(analyze_php_file(path, source))
-        elif ext in SWIFT_EXTS:
-            all_findings.extend(analyze_swift_file(path, source))
-        elif ext in DART_EXTS:
-            all_findings.extend(analyze_dart_file(path, source))
-        elif ext in SHELL_EXTS:
-            all_findings.extend(analyze_shell_file(path, source))
-        elif ext in OTHER_CODE_EXTS:
-            is_t = "test" in path.name.lower() or "spec" in path.name.lower()
-            all_findings.extend(scan_universal_rules(path, source, is_test=is_t))
-
-        if cfg.custom_rules:
-            all_findings.extend(run_custom_rules(path, source, cfg.custom_rules))
+        all_findings.extend(f_list)
+        all_fingerprints.extend(fps)
 
     all_findings.extend(find_duplicate_functions(all_fingerprints))
 
