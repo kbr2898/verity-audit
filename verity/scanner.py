@@ -3,20 +3,31 @@ from __future__ import annotations
 import fnmatch
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from verity.config import ScanConfig
+from verity.custom_rules import run_custom_rules
 from verity.detectors.duplicates import find_duplicate_functions
 from verity.detectors.js_ts import analyze_js_ts_file, is_js_test_file
 from verity.detectors.multi_lang import (
+    DART_EXTS,
     GO_EXTS,
     JVM_CS_EXTS,
     OTHER_CODE_EXTS,
+    PHP_EXTS,
+    RUBY_EXTS,
     RUST_EXTS,
+    SHELL_EXTS,
+    SWIFT_EXTS,
+    analyze_dart_file,
     analyze_go_file,
     analyze_jvm_cs_file,
+    analyze_php_file,
+    analyze_ruby_file,
     analyze_rust_file,
+    analyze_shell_file,
+    analyze_swift_file,
     scan_universal_rules,
 )
 from verity.detectors.python_ast import FunctionFingerprint, analyze_python_file, is_test_file
@@ -24,17 +35,53 @@ from verity.models import Finding, Severity
 
 PYTHON_EXTS = {".py", ".pyi"}
 JS_TS_EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
-SUPPORTED_EXTS = PYTHON_EXTS | JS_TS_EXTS | GO_EXTS | RUST_EXTS | JVM_CS_EXTS | OTHER_CODE_EXTS
+SUPPORTED_EXTS = (
+    PYTHON_EXTS
+    | JS_TS_EXTS
+    | GO_EXTS
+    | RUST_EXTS
+    | JVM_CS_EXTS
+    | RUBY_EXTS
+    | PHP_EXTS
+    | SWIFT_EXTS
+    | DART_EXTS
+    | SHELL_EXTS
+    | OTHER_CODE_EXTS
+)
 
 _SUPPRESS_RE = re.compile(r"(?:#|//)\s*verity:\s*ignore(?:\[([^\]]+)\])?", re.IGNORECASE)
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _MINIFIED_SUFFIXES = (".min.js", ".min.mjs", ".min.cjs", ".bundle.js")
+
+_LANG_BY_EXT: dict[str, str] = {
+    ".py": "Python",
+    ".pyi": "Python",
+    ".js": "JavaScript",
+    ".mjs": "JavaScript",
+    ".cjs": "JavaScript",
+    ".jsx": "JavaScript",
+    ".ts": "TypeScript",
+    ".tsx": "TypeScript",
+    ".go": "Go",
+    ".rs": "Rust",
+    ".java": "Java",
+    ".kt": "Kotlin",
+    ".kts": "Kotlin",
+    ".cs": "C#",
+    ".rb": "Ruby",
+    ".php": "PHP",
+    ".swift": "Swift",
+    ".dart": "Dart",
+    ".sh": "Shell",
+    ".bash": "Shell",
+}
 
 
 @dataclass
 class ScanResult:
     files_scanned: int
     findings: list[Finding]
+    files_by_language: dict[str, int] = field(default_factory=dict)
 
     @property
     def error_count(self) -> int:
@@ -144,6 +191,7 @@ def scan_files(
     all_findings: list[Finding] = []
     all_fingerprints: list[FunctionFingerprint] = []
     file_lines_cache: dict[str, list[str]] = {}
+    files_by_language: dict[str, int] = {}
 
     for path in files:
         try:
@@ -153,6 +201,9 @@ def scan_files(
 
         file_lines_cache[str(path)] = source.splitlines()
         ext = path.suffix.lower()
+        lang = _LANG_BY_EXT.get(ext, "Other")
+        files_by_language[lang] = files_by_language.get(lang, 0) + 1
+
         if ext in PYTHON_EXTS:
             findings, fps = analyze_python_file(
                 path, source, max_mocks_per_test=cfg.max_mocks_per_test
@@ -177,9 +228,22 @@ def scan_files(
             all_fingerprints.extend(fps)
         elif ext in JVM_CS_EXTS:
             all_findings.extend(analyze_jvm_cs_file(path, source))
+        elif ext in RUBY_EXTS:
+            all_findings.extend(analyze_ruby_file(path, source))
+        elif ext in PHP_EXTS:
+            all_findings.extend(analyze_php_file(path, source))
+        elif ext in SWIFT_EXTS:
+            all_findings.extend(analyze_swift_file(path, source))
+        elif ext in DART_EXTS:
+            all_findings.extend(analyze_dart_file(path, source))
+        elif ext in SHELL_EXTS:
+            all_findings.extend(analyze_shell_file(path, source))
         elif ext in OTHER_CODE_EXTS:
             is_t = "test" in path.name.lower() or "spec" in path.name.lower()
             all_findings.extend(scan_universal_rules(path, source, is_test=is_t))
+
+        if cfg.custom_rules:
+            all_findings.extend(run_custom_rules(path, source, cfg.custom_rules))
 
     all_findings.extend(find_duplicate_functions(all_fingerprints))
 
@@ -199,4 +263,8 @@ def scan_files(
     severity_order = {Severity.ERROR: 0, Severity.WARN: 1, Severity.INFO: 2}
     filtered.sort(key=lambda f: (severity_order[f.severity], f.file, f.line))
 
-    return ScanResult(files_scanned=len(files), findings=filtered)
+    return ScanResult(
+        files_scanned=len(files),
+        findings=filtered,
+        files_by_language=files_by_language,
+    )

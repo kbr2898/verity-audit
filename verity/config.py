@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from verity.custom_rules import CustomRule
+from verity.models import Severity
 
 try:
     import tomllib  # type: ignore[import-not-found]
@@ -43,23 +47,76 @@ class ScanConfig:
     ignore_rules: set[str] = field(default_factory=set)
     ignore_dirs: set[str] = field(default_factory=lambda: set(DEFAULT_IGNORE_DIRS))
     exclude_globs: list[str] = field(default_factory=list)
+    custom_rules: list[CustomRule] = field(default_factory=list)
 
 
 def _parse_simple_toml(raw: str) -> dict[str, Any]:
     """Minimal Python 3.10 fallback parser for `.verity.toml` when tomllib is unavailable."""
     out: dict[str, Any] = {}
+    custom_list: list[dict[str, Any]] = []
+    current_custom: dict[str, Any] | None = None
+
     for line in raw.splitlines():
         stripped = line.split("#", 1)[0].strip()
-        if not stripped or stripped.startswith("[") or "=" not in stripped:
+        if not stripped:
+            continue
+        if stripped == "[[verity.custom_rules]]":
+            current_custom = {}
+            custom_list.append(current_custom)
+            continue
+        if stripped.startswith("["):
+            current_custom = None
+            continue
+        if "=" not in stripped:
             continue
         key, val = stripped.split("=", 1)
         key = key.strip()
         val = val.strip()
         try:
-            out[key] = ast.literal_eval(val)
+            parsed = ast.literal_eval(val)
         except (ValueError, SyntaxError):
             continue
+        if current_custom is not None:
+            current_custom[key] = parsed
+        else:
+            out[key] = parsed
+
+    if custom_list:
+        out["custom_rules"] = custom_list
     return {"verity": out}
+
+
+def _build_custom_rules(raw_rules: Any) -> list[CustomRule]:
+    if not isinstance(raw_rules, list):
+        return []
+    compiled: list[CustomRule] = []
+    for item in raw_rules:
+        if not isinstance(item, dict):
+            continue
+        rule_id = str(item.get("id", "")).strip()
+        pattern_str = str(item.get("pattern", "")).strip()
+        message = str(item.get("message", "")).strip()
+        if not (rule_id and pattern_str and message):
+            continue
+        try:
+            pattern = re.compile(pattern_str)
+        except re.error:
+            continue
+        sev_raw = str(item.get("severity", "warn")).lower()
+        sev = Severity.ERROR if sev_raw == "error" else (Severity.INFO if sev_raw == "info" else Severity.WARN)
+        suggestion = str(item.get("suggestion", "Review and fix this project-specific rule violation."))
+        file_glob = str(item.get("file_glob", "*"))
+        compiled.append(
+            CustomRule(
+                rule_id=rule_id,
+                pattern=pattern,
+                severity=sev,
+                message=message,
+                suggestion=suggestion,
+                file_glob=file_glob,
+            )
+        )
+    return compiled
 
 
 def load_config(start_dir: Path) -> ScanConfig:
@@ -98,5 +155,6 @@ def load_config(start_dir: Path) -> ScanConfig:
         cfg.ignore_dirs.update(str(d).strip() for d in verity_sec["ignore_dirs"] if str(d).strip())
     if isinstance(verity_sec.get("exclude"), list):
         cfg.exclude_globs = [str(g).strip() for g in verity_sec["exclude"] if str(g).strip()]
+    cfg.custom_rules = _build_custom_rules(verity_sec.get("custom_rules"))
 
     return cfg

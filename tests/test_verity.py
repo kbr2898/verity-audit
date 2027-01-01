@@ -373,6 +373,46 @@ public class AppTest {
                 main(["scan", tmp, "--format", "json", "--fail-on", "never"])
             cli_data = json.loads(json_buf.getvalue())
             self.assertEqual(cli_data["summary"]["by_category"]["fake-green-test"], 1)
+            self.assertEqual(cli_data["summary"]["by_language"]["Python"], 1)
+
+    def test_v02_languages_custom_rules_fix_and_html(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".verity.toml").write_text(
+                '[verity]\n'
+                '[[verity.custom_rules]]\n'
+                'id = "no-print-prod"\n'
+                'pattern = "\\\\bprint\\\\("\n'
+                'severity = "warn"\n'
+                'message = "Avoid print() in prod"\n'
+                'file_glob = "*.py"\n',
+                encoding="utf-8",
+            )
+            (root / "app.py").write_text("def run():\n    breakpoint()\n    print('hi')\n", encoding="utf-8")
+            (root / "spec.rb").write_text("def f\n  begin\n    x\n  rescue\n  end\nend\n", encoding="utf-8")
+            (root / "App.php").write_text("<?php\ntry { a(); } catch (Exception $e) {}\n", encoding="utf-8")
+            (root / "App.swift").write_text('func f() { fatalError("not implemented") }\n', encoding="utf-8")
+            (root / "main.dart").write_text("void f() { throw UnimplementedError(); }\n", encoding="utf-8")
+            (root / "deploy.sh").write_text("#!/bin/bash\nset -x\necho ok\n", encoding="utf-8")
+
+            # HTML report
+            html_buf = io.StringIO()
+            with redirect_stdout(html_buf):
+                main(["scan", str(root), "--format", "html", "--fail-on", "never"])
+            self.assertIn("Verity Audit Report", html_buf.getvalue())
+            self.assertIn("no-print-prod", html_buf.getvalue())
+
+            # Dry-run fix keeps breakpoint()
+            dry_buf = io.StringIO()
+            with redirect_stdout(dry_buf):
+                main(["fix", str(root), "--dry-run"])
+            self.assertIn("breakpoint()", (root / "app.py").read_text(encoding="utf-8"))
+
+            # Real fix removes breakpoint()
+            fix_buf = io.StringIO()
+            with redirect_stdout(fix_buf):
+                main(["fix", str(root)])
+            self.assertNotIn("breakpoint()", (root / "app.py").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

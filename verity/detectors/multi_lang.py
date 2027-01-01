@@ -11,9 +11,12 @@ from verity.models import Finding, Severity
 GO_EXTS = {".go"}
 RUST_EXTS = {".rs"}
 JVM_CS_EXTS = {".java", ".kt", ".kts", ".cs"}
-OTHER_CODE_EXTS = {
-    ".c", ".h", ".cpp", ".hpp", ".cc", ".rb", ".php", ".swift", ".scala", ".dart", ".sh",
-}
+RUBY_EXTS = {".rb"}
+PHP_EXTS = {".php"}
+SWIFT_EXTS = {".swift"}
+DART_EXTS = {".dart"}
+SHELL_EXTS = {".sh", ".bash"}
+OTHER_CODE_EXTS = {".c", ".h", ".cpp", ".hpp", ".cc", ".scala"}
 
 _SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("AWS Access Key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
@@ -218,6 +221,30 @@ def analyze_go_file(path: Path, source: str) -> tuple[list[Finding], list[Functi
     return findings, fingerprints
 
 
+# --- Ruby ---
+_RB_EMPTY_RESCUE_RE = re.compile(r"^\s*rescue(?:\s+[\w:]+)?\s*\n(?:\s*#[^\n]*\n)*\s*end\b", re.MULTILINE)
+_RB_NOT_IMPL_RE = re.compile(r"\braise\s+NotImplementedError\b")
+_RB_SKIP_RE = re.compile(r"\b(?:skip|xit|xdescribe|pending)\b")
+
+# --- PHP ---
+_PHP_EMPTY_CATCH_RE = re.compile(r"catch\s*\([^)]+\)\s*\{\s*(?://[^\n]*\s*|#[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_PHP_SKIP_RE = re.compile(r"\$this->markTestSkipped\s*\(")
+
+# --- Swift ---
+_SWIFT_EMPTY_CATCH_RE = re.compile(r"catch\s*(?:[^\{]*)\{\s*(?://[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_SWIFT_FATAL_STUB_RE = re.compile(r'fatalError\s*\(\s*"(?:not implemented|todo)"', re.IGNORECASE)
+_SWIFT_SKIP_RE = re.compile(r"\bXCTSkip\s*\(")
+
+# --- Dart ---
+_DART_EMPTY_CATCH_RE = re.compile(r"catch\s*\([^)]+\)\s*\{\s*(?://[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_DART_UNIMPL_RE = re.compile(r"throw\s+UnimplementedError\s*\(")
+_DART_SKIP_RE = re.compile(r"\bskip\s*:\s*true\b")
+
+# --- Shell ---
+_SH_DEBUG_RE = re.compile(r"^\s*set\s+-x\b", re.MULTILINE)
+
+
+
 def analyze_rust_file(path: Path, source: str) -> tuple[list[Finding], list[FunctionFingerprint]]:
     is_test = path.name.endswith("_test.rs") or "tests" in {p.lower() for p in path.parts} or "#[test]" in source
     findings = scan_universal_rules(path, source, is_test=is_test)
@@ -296,6 +323,30 @@ def analyze_rust_file(path: Path, source: str) -> tuple[list[Finding], list[Func
     return findings, fingerprints
 
 
+# --- Ruby ---
+_RB_EMPTY_RESCUE_RE = re.compile(r"^\s*rescue(?:\s+[\w:]+)?\s*\n(?:\s*#[^\n]*\n)*\s*end\b", re.MULTILINE)
+_RB_NOT_IMPL_RE = re.compile(r"\braise\s+NotImplementedError\b")
+_RB_SKIP_RE = re.compile(r"\b(?:skip|xit|xdescribe|pending)\b")
+
+# --- PHP ---
+_PHP_EMPTY_CATCH_RE = re.compile(r"catch\s*\([^)]+\)\s*\{\s*(?://[^\n]*\s*|#[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_PHP_SKIP_RE = re.compile(r"\$this->markTestSkipped\s*\(")
+
+# --- Swift ---
+_SWIFT_EMPTY_CATCH_RE = re.compile(r"catch\s*(?:[^\{]*)\{\s*(?://[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_SWIFT_FATAL_STUB_RE = re.compile(r'fatalError\s*\(\s*"(?:not implemented|todo)"', re.IGNORECASE)
+_SWIFT_SKIP_RE = re.compile(r"\bXCTSkip\s*\(")
+
+# --- Dart ---
+_DART_EMPTY_CATCH_RE = re.compile(r"catch\s*\([^)]+\)\s*\{\s*(?://[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_DART_UNIMPL_RE = re.compile(r"throw\s+UnimplementedError\s*\(")
+_DART_SKIP_RE = re.compile(r"\bskip\s*:\s*true\b")
+
+# --- Shell ---
+_SH_DEBUG_RE = re.compile(r"^\s*set\s+-x\b", re.MULTILINE)
+
+
+
 def analyze_jvm_cs_file(path: Path, source: str) -> list[Finding]:
     name_lower = path.name.lower()
     is_test = "test" in name_lower or "spec" in name_lower or "tests" in {p.lower() for p in path.parts}
@@ -366,4 +417,243 @@ def analyze_jvm_cs_file(path: Path, source: str) -> list[Finding]:
                     )
                 )
 
+    return findings
+
+
+# --- Ruby ---
+_RB_EMPTY_RESCUE_RE = re.compile(r"^\s*rescue(?:\s+[\w:]+)?\s*\n(?:\s*#[^\n]*\n)*\s*end\b", re.MULTILINE)
+_RB_NOT_IMPL_RE = re.compile(r"\braise\s+NotImplementedError\b")
+_RB_SKIP_RE = re.compile(r"\b(?:skip|xit|xdescribe|pending)\b")
+
+# --- PHP ---
+_PHP_EMPTY_CATCH_RE = re.compile(r"catch\s*\([^)]+\)\s*\{\s*(?://[^\n]*\s*|#[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_PHP_SKIP_RE = re.compile(r"\$this->markTestSkipped\s*\(")
+
+# --- Swift ---
+_SWIFT_EMPTY_CATCH_RE = re.compile(r"catch\s*(?:[^\{]*)\{\s*(?://[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_SWIFT_FATAL_STUB_RE = re.compile(r'fatalError\s*\(\s*"(?:not implemented|todo)"', re.IGNORECASE)
+_SWIFT_SKIP_RE = re.compile(r"\bXCTSkip\s*\(")
+
+# --- Dart ---
+_DART_EMPTY_CATCH_RE = re.compile(r"catch\s*\([^)]+\)\s*\{\s*(?://[^\n]*\s*|/\*[\s\S]*?\*/\s*)*\}")
+_DART_UNIMPL_RE = re.compile(r"throw\s+UnimplementedError\s*\(")
+_DART_SKIP_RE = re.compile(r"\bskip\s*:\s*true\b")
+
+# --- Shell ---
+_SH_DEBUG_RE = re.compile(r"^\s*set\s+-x\b", re.MULTILINE)
+
+
+def analyze_ruby_file(path: Path, source: str) -> list[Finding]:
+    name_lower = path.name.lower()
+    is_test = "_spec.rb" in name_lower or "_test.rb" in name_lower or "spec" in {p.lower() for p in path.parts}
+    findings = scan_universal_rules(path, source, is_test=is_test)
+    file_str = str(path)
+    lines = source.splitlines()
+
+    for m in _RB_EMPTY_RESCUE_RE.finditer(source):
+        line = _line_of(source, m.start())
+        findings.append(
+            Finding(
+                rule_id="swallowed-test-error" if is_test else "silent-except",
+                severity=Severity.ERROR,
+                category="fake-green-test" if is_test else "code-debt",
+                file=file_str,
+                line=line,
+                message="Empty `rescue` block silently swallows errors.",
+                suggestion="Log, handle, or re-raise the exception.",
+                snippet=_snippet(lines, line),
+            )
+        )
+    for m in _RB_NOT_IMPL_RE.finditer(source):
+        line = _line_of(source, m.start())
+        findings.append(
+            Finding(
+                rule_id="stub-implementation",
+                severity=Severity.WARN,
+                category="code-debt",
+                file=file_str,
+                line=line,
+                message="Stub `raise NotImplementedError` found.",
+                suggestion="Implement the method before merging.",
+                snippet=_snippet(lines, line),
+            )
+        )
+    if is_test:
+        for m in _RB_SKIP_RE.finditer(source):
+            line = _line_of(source, m.start())
+            findings.append(
+                Finding(
+                    rule_id="skipped-test",
+                    severity=Severity.WARN,
+                    category="fake-green-test",
+                    file=file_str,
+                    line=line,
+                    message=f"Ruby test uses `{m.group(0)}`.",
+                    suggestion="Fix and re-enable the test.",
+                    snippet=_snippet(lines, line),
+                )
+            )
+    return findings
+
+
+def analyze_php_file(path: Path, source: str) -> list[Finding]:
+    is_test = "test" in path.name.lower() or "tests" in {p.lower() for p in path.parts}
+    findings = scan_universal_rules(path, source, is_test=is_test)
+    file_str = str(path)
+    lines = source.splitlines()
+
+    for m in _PHP_EMPTY_CATCH_RE.finditer(source):
+        line = _line_of(source, m.start())
+        findings.append(
+            Finding(
+                rule_id="swallowed-test-error" if is_test else "silent-except",
+                severity=Severity.ERROR,
+                category="fake-green-test" if is_test else "code-debt",
+                file=file_str,
+                line=line,
+                message="Empty PHP `catch` block silently swallows exceptions.",
+                suggestion="Log, handle, or re-throw the exception.",
+                snippet=_snippet(lines, line),
+            )
+        )
+    if is_test:
+        for m in _PHP_SKIP_RE.finditer(source):
+            line = _line_of(source, m.start())
+            findings.append(
+                Finding(
+                    rule_id="skipped-test",
+                    severity=Severity.WARN,
+                    category="fake-green-test",
+                    file=file_str,
+                    line=line,
+                    message="PHPUnit test calls `markTestSkipped()`.",
+                    suggestion="Fix and re-enable the test.",
+                    snippet=_snippet(lines, line),
+                )
+            )
+    return findings
+
+
+def analyze_swift_file(path: Path, source: str) -> list[Finding]:
+    is_test = "test" in path.name.lower() or "tests" in {p.lower() for p in path.parts}
+    findings = scan_universal_rules(path, source, is_test=is_test)
+    file_str = str(path)
+    lines = source.splitlines()
+
+    for m in _SWIFT_EMPTY_CATCH_RE.finditer(source):
+        line = _line_of(source, m.start())
+        findings.append(
+            Finding(
+                rule_id="swallowed-test-error" if is_test else "silent-except",
+                severity=Severity.ERROR,
+                category="fake-green-test" if is_test else "code-debt",
+                file=file_str,
+                line=line,
+                message="Empty Swift `catch` block silently swallows errors.",
+                suggestion="Handle or rethrow the error.",
+                snippet=_snippet(lines, line),
+            )
+        )
+    for m in _SWIFT_FATAL_STUB_RE.finditer(source):
+        line = _line_of(source, m.start())
+        findings.append(
+            Finding(
+                rule_id="stub-implementation",
+                severity=Severity.WARN,
+                category="code-debt",
+                file=file_str,
+                line=line,
+                message="Stub `fatalError(\"not implemented\")` found.",
+                suggestion="Implement the method before merging.",
+                snippet=_snippet(lines, line),
+            )
+        )
+    if is_test:
+        for m in _SWIFT_SKIP_RE.finditer(source):
+            line = _line_of(source, m.start())
+            findings.append(
+                Finding(
+                    rule_id="skipped-test",
+                    severity=Severity.WARN,
+                    category="fake-green-test",
+                    file=file_str,
+                    line=line,
+                    message="Swift test calls `XCTSkip()`.",
+                    suggestion="Fix and re-enable the test.",
+                    snippet=_snippet(lines, line),
+                )
+            )
+    return findings
+
+
+def analyze_dart_file(path: Path, source: str) -> list[Finding]:
+    is_test = path.name.lower().endswith("_test.dart") or "test" in {p.lower() for p in path.parts}
+    findings = scan_universal_rules(path, source, is_test=is_test)
+    file_str = str(path)
+    lines = source.splitlines()
+
+    for m in _DART_EMPTY_CATCH_RE.finditer(source):
+        line = _line_of(source, m.start())
+        findings.append(
+            Finding(
+                rule_id="swallowed-test-error" if is_test else "silent-except",
+                severity=Severity.ERROR,
+                category="fake-green-test" if is_test else "code-debt",
+                file=file_str,
+                line=line,
+                message="Empty Dart `catch` block silently swallows errors.",
+                suggestion="Log, handle, or rethrow the error.",
+                snippet=_snippet(lines, line),
+            )
+        )
+    for m in _DART_UNIMPL_RE.finditer(source):
+        line = _line_of(source, m.start())
+        findings.append(
+            Finding(
+                rule_id="stub-implementation",
+                severity=Severity.WARN,
+                category="code-debt",
+                file=file_str,
+                line=line,
+                message="Stub `UnimplementedError()` found.",
+                suggestion="Implement the method before merging.",
+                snippet=_snippet(lines, line),
+            )
+        )
+    if is_test:
+        for m in _DART_SKIP_RE.finditer(source):
+            line = _line_of(source, m.start())
+            findings.append(
+                Finding(
+                    rule_id="skipped-test",
+                    severity=Severity.WARN,
+                    category="fake-green-test",
+                    file=file_str,
+                    line=line,
+                    message="Dart test has `skip: true`.",
+                    suggestion="Fix and re-enable the test.",
+                    snippet=_snippet(lines, line),
+                )
+            )
+    return findings
+
+
+def analyze_shell_file(path: Path, source: str) -> list[Finding]:
+    findings = scan_universal_rules(path, source, is_test=False)
+    file_str = str(path)
+    lines = source.splitlines()
+    for m in _SH_DEBUG_RE.finditer(source):
+        line = _line_of(source, m.start())
+        findings.append(
+            Finding(
+                rule_id="debug-leftover",
+                severity=Severity.WARN,
+                category="code-debt",
+                file=file_str,
+                line=line,
+                message="Shell trace mode `set -x` left enabled.",
+                suggestion="Remove `set -x` to avoid leaking sensitive env vars in CI logs.",
+                snippet=_snippet(lines, line),
+            )
+        )
     return findings

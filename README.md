@@ -22,7 +22,7 @@ AI coding assistants (Claude Code, Cursor, Codex, Antigravity, Windsurf, Copilot
 - **Fake-green tests**: tests with zero assertions, tautological asserts (`assert True`), weak existence-only asserts (`assert res is not None`), mock-only tests, swallowed exceptions, skipped tests, or over-mocked tests.
 - **AI code debt**: broad `except Exception: pass` / `return None` / empty `catch {}` / empty `if err != nil {}`, duplicate re-implementations of existing helpers, unreachable dead code, stub `NotImplementedError` / `todo!()` / empty `{}` leftovers, mutable default args, hardcoded secrets, and leftover `breakpoint()` / `debugger;`.
 
-Zero external dependencies. Supports **Python, TypeScript/JavaScript, Go, Rust, Java, Kotlin, C#**, plus universal secret/placeholder scanning for C/C++, Ruby, PHP, Swift, Dart, Scala, and Shell.
+Zero external dependencies. Supports **Python, TypeScript/JavaScript, Go, Rust, Java, Kotlin, C#, Ruby, PHP, Swift, Dart, Shell**, plus universal secret/placeholder scanning for C/C++ and Scala.
 
 ## Quickstart
 
@@ -40,6 +40,13 @@ verity scan . --staged
 
 # Scan a PR diff against main, output SARIF for GitHub Code Scanning
 verity scan . --base main --format sarif --fail-on warn
+
+# Generate a self-contained HTML audit report
+verity scan . --format html > verity-report.html
+
+# Safely remove debugger leftovers (breakpoint(), debugger;)
+verity fix . --dry-run
+verity fix .
 ```
 
 ## Use With Any AI Coding Agent (MCP & `AGENTS.md`)
@@ -61,6 +68,13 @@ verity mcp
 max_mocks_per_test = 3
 ignore_rules = ["stub-implementation"]
 exclude = ["scripts/*", "*.generated.ts"]
+
+[[verity.custom_rules]]
+id = "no-print-in-prod"
+pattern = "\\bprint\\("
+severity = "warn"
+message = "Use structured logger instead of print()."
+file_glob = "src/*.py"
 ```
 
 Suppress specific lines inline with `# verity: ignore` or `# verity: ignore[silent-except]` (`// verity: ignore` in JS/TS/Go/Rust/Java/C#).
