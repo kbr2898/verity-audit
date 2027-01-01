@@ -43,6 +43,98 @@ def is_js_test_file(path: Path) -> bool:
     )
 
 
+_JS_IMPORT_RE = re.compile(
+    r"^\s*import\s+(?:type\s+)?(?:(\*\s+as\s+[A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*)|\{([^}]+)\})\s+from\s+['\"`][^'\"`]+['\"`]\s*;?",
+    re.MULTILINE,
+)
+_JS_TERMINATOR_RE = re.compile(r"^(?:return\b|throw\b|break\s*;?$|continue\s*;?$)")
+
+
+def _check_js_unused_imports(path: Path, source: str, lines: list[str], findings: list[Finding]) -> None:
+    imported: list[tuple[str, int, tuple[int, int]]] = []
+    for m in _JS_IMPORT_RE.finditer(source):
+        lineno = _line_of_offset(source, m.start())
+        span = m.span()
+        star_alias, default_name, named_block = m.group(1), m.group(2), m.group(3)
+        if star_alias:
+            alias = star_alias.split()[-1]
+            imported.append((alias, lineno, span))
+        elif default_name:
+            imported.append((default_name, lineno, span))
+        elif named_block:
+            for part in named_block.split(","):
+                cleaned = re.sub(r"^\s*type\s+", "", part.strip())
+                if not cleaned:
+                    continue
+                ident = cleaned.split(" as ")[-1].strip()
+                if ident:
+                    imported.append((ident, lineno, span))
+
+    if not imported:
+        return
+
+    # Build source with import statements blanked out and comments stripped
+    masked = list(source)
+    for _, _, (start, end) in imported:
+        for i in range(start, end):
+            if masked[i] != "\n":
+                masked[i] = " "
+    body_only = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", "", "".join(masked))
+
+    is_jsx = path.suffix.lower() in {".jsx", ".tsx"}
+    seen: set[tuple[str, int]] = set()
+    for ident, lineno, _ in imported:
+        if (ident, lineno) in seen:
+            continue
+        seen.add((ident, lineno))
+        if is_jsx and ident == "React":
+            continue
+        if not re.search(rf"\b{re.escape(ident)}\b", body_only):
+            findings.append(
+                Finding(
+                    rule_id="unused-import",
+                    severity=Severity.WARN,
+                    category="code-debt",
+                    file=str(path),
+                    line=lineno,
+                    message=f"Unused import `{ident}`.",
+                    suggestion="Remove the unused import.",
+                    snippet=lines[lineno - 1].strip() if lineno <= len(lines) else "",
+                )
+            )
+
+
+def _check_js_unreachable(block: str, start_line: int, file_str: str, lines: list[str], findings: list[Finding]) -> None:
+    depth = 0
+    terminated_at_depth: dict[int, bool] = {}
+    for offset, raw in enumerate(block.splitlines()):
+        stripped = re.sub(r"//[^\n]*$", "", raw).strip()
+        if not stripped:
+            continue
+        if stripped.startswith("}"):
+            terminated_at_depth.pop(depth, None)
+        elif terminated_at_depth.get(depth) and not stripped.startswith(("case ", "default:", "//", "/*")):
+            lineno = start_line + offset
+            findings.append(
+                Finding(
+                    rule_id="unreachable-code",
+                    severity=Severity.WARN,
+                    category="code-debt",
+                    file=file_str,
+                    line=lineno,
+                    message="Unreachable statement after return/throw/break/continue.",
+                    suggestion="Remove dead code or fix control flow.",
+                    snippet=lines[lineno - 1].strip() if lineno <= len(lines) else "",
+                )
+            )
+            terminated_at_depth[depth] = False
+
+        if _JS_TERMINATOR_RE.match(stripped) and stripped.endswith(";"):
+            terminated_at_depth[depth] = True
+
+        depth += stripped.count("{") - stripped.count("}")
+
+
 def _line_of_offset(source: str, offset: int) -> int:
     return source.count("\n", 0, offset) + 1
 
@@ -66,6 +158,8 @@ def analyze_js_ts_file(
     file_str = str(path)
     lines = source.splitlines()
     in_test = is_js_test_file(path)
+
+    _check_js_unused_imports(path, source, lines, findings)
 
     # Silent catch blocks
     for m in _EMPTY_CATCH_RE.finditer(source):
@@ -125,6 +219,7 @@ def analyze_js_ts_file(
                     )
                 )
             else:
+                _check_js_unreachable(block, line, file_str, lines, findings)
                 stmt_lines = [ln for ln in inner.splitlines() if ln.strip()]
                 if len(stmt_lines) > 80:
                     findings.append(

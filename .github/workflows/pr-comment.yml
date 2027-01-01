@@ -1,0 +1,30 @@
+name: Verity PR Comment
+
+on:
+  pull_request:
+
+jobs:
+  pr-comment:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install verity
+        run: pip install .
+
+      - name: Generate Markdown audit report
+        run: verity scan . --base ${{ github.base_ref }} --format markdown --fail-on never > verity-pr.md
+
+      - name: Post or update PR comment
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          path: verity-pr.md

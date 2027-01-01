@@ -27,8 +27,8 @@ RULES: list[RuleSpec] = [
     RuleSpec("duplicate-logic", "code-debt", "warn", "Python, JS/TS, Go, Rust", "Structurally identical function duplicated across the codebase."),
     RuleSpec("stub-implementation", "code-debt", "warn", "All", "Unfinished stub (`pass`, `...`, `NotImplementedError`, `todo!()`, `TODO: implement`, empty `{}`)."),
     RuleSpec("mutable-default-arg", "code-debt", "warn", "Python", "Function uses a mutable default argument (`[]`, `{}`, `set()`)."),
-    RuleSpec("unreachable-code", "code-debt", "warn", "Python", "Dead statement after `return`, `raise`, `break`, or `continue`."),
-    RuleSpec("unused-import", "code-debt", "warn", "Python", "Imported symbol is never referenced in the module."),
+    RuleSpec("unreachable-code", "code-debt", "warn", "Python, JS/TS", "Dead statement after `return`, `raise`/`throw`, `break`, or `continue`."),
+    RuleSpec("unused-import", "code-debt", "warn", "Python, JS/TS", "Imported symbol is never referenced in the module."),
     RuleSpec("god-function", "code-debt", "warn", "Python, JS/TS, Go, Rust", "Overly long (>80 statements/lines) or deeply nested (>=6) function."),
 ]
 

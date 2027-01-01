@@ -519,6 +519,23 @@ def deep_nested(x):
             self.assertEqual(d_rc, 0)
             self.assertIn("Supported files: 10", d_buf.getvalue())
 
+    def test_v06_js_ts_unused_import_and_unreachable_code(self) -> None:
+        tsx_code = '''
+import React from "react";
+import { useState, useEffect as unusedEffect } from "react";
+import unusedDefault from "./helper";
+
+export function Widget() {
+  const [count, setCount] = useState(0);
+  return count;
+  const dead = 123;
+}
+'''
+        findings, _ = analyze_js_ts_file(Path("src/Widget.tsx"), tsx_code)
+        rules = [f.rule_id for f in findings]
+        self.assertEqual(rules.count("unused-import"), 2)  # unusedEffect & unusedDefault (React exempt)
+        self.assertIn("unreachable-code", rules)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,8 @@ Zero external dependencies. Supports **Python, TypeScript/JavaScript, Go, Rust, 
 
 ```bash
 pip install git+https://github.com/kbr2898/verity-audit.git
+# Or run without installing permanently via uv:
+# uvx --from git+https://github.com/kbr2898/verity-audit.git verity scan .
 
 # Create a starter .verity.toml
 verity init
@@ -111,6 +113,6 @@ Suppress specific lines inline with `# verity: ignore` or `# verity: ignore[sile
 | `duplicate-logic` | code-debt | `warn` | Structurally identical functions (Python, JS/TS, Go, Rust) |
 | `stub-implementation` | code-debt | `warn` | `pass`, `...`, `NotImplementedError`, `todo!()`, `TODO: implement`, empty `{}` |
 | `mutable-default-arg` | code-debt | `warn` | Python function with mutable default (`[]`, `{}`, `set()`) |
-| `unreachable-code` | code-debt | `warn` | Statements after `return`, `raise`, `break`, or `continue` |
-| `unused-import` | code-debt | `warn` | Imported Python symbol is never referenced in the module |
+| `unreachable-code` | code-debt | `warn` | Statements after `return`, `raise`/`throw`, `break`, or `continue` (Python, JS/TS) |
+| `unused-import` | code-debt | `warn` | Imported symbol is never referenced in the module (Python, JS/TS) |
 | `god-function` | code-debt | `warn` | Overly long (>80 statements/lines) or deeply nested (>=6) function |
