@@ -1,3 +1,3 @@
 """Verity: Static & AST auditor for AI-generated code debt and fake-green tests."""
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"

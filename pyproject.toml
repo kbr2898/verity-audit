@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "verity-audit"
-version = "0.7.0"
+version = "0.8.0"
 description = "Static & AST auditor for AI-generated code debt and fake-green tests"
 readme = "README.md"
 license = { text = "MIT" }
@@ -25,7 +25,13 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-treesitter = ["tree-sitter>=0.23.0", "tree-sitter-javascript>=0.23.0"]
+treesitter = [
+    "tree-sitter>=0.23.0",
+    "tree-sitter-javascript>=0.23.0",
+    "tree-sitter-typescript>=0.23.0",
+    "tree-sitter-go>=0.23.0",
+    "tree-sitter-rust>=0.23.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/kbr2898/verity-audit"

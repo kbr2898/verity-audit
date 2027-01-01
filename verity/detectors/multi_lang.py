@@ -6,6 +6,7 @@ from pathlib import Path
 
 from verity.detectors.common import extract_brace_block as _extract_brace_block
 from verity.detectors.python_ast import FunctionFingerprint
+from verity.detectors.treesitter_backend import analyze_go_with_treesitter, analyze_rust_with_treesitter
 from verity.models import Finding, Severity
 
 GO_EXTS = {".go"}
@@ -218,6 +219,13 @@ def analyze_go_file(path: Path, source: str) -> tuple[list[Finding], list[Functi
                     )
                 )
 
+    ts_go = analyze_go_with_treesitter(path, source)
+    if ts_go is not None:
+        seen_go = {(f.rule_id, f.line) for f in findings}
+        for tf in ts_go:
+            if (tf.rule_id, tf.line) not in seen_go:
+                findings.append(tf)
+
     return findings, fingerprints
 
 
@@ -319,6 +327,13 @@ def analyze_rust_file(path: Path, source: str) -> tuple[list[Finding], list[Func
                         stmt_count=len(stmt_lines),
                     )
                 )
+
+    ts_rs = analyze_rust_with_treesitter(path, source)
+    if ts_rs is not None:
+        seen_rs = {(f.rule_id, f.line) for f in findings}
+        for tf in ts_rs:
+            if (tf.rule_id, tf.line) not in seen_rs:
+                findings.append(tf)
 
     return findings, fingerprints
 

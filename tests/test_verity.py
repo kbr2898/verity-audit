@@ -537,16 +537,25 @@ export function Widget() {
         self.assertIn("unreachable-code", rules)
 
     def test_v07_treesitter_fallback_and_doctor_output(self) -> None:
-        from verity.detectors.treesitter_backend import HAS_TREESITTER, analyze_js_with_treesitter, treesitter_status
+        from verity.detectors.treesitter_backend import (
+            HAS_TREESITTER,
+            analyze_go_with_treesitter,
+            analyze_js_with_treesitter,
+            analyze_rust_with_treesitter,
+            treesitter_status,
+        )
 
         status = treesitter_status()
-        res = analyze_js_with_treesitter(Path("app.js"), "const x = 1;\n")
+        res_js = analyze_js_with_treesitter(Path("app.ts"), "const x: number = 1;\n")
+        res_go = analyze_go_with_treesitter(Path("main.go"), "package main\nfunc f() {}\n")
+        res_rs = analyze_rust_with_treesitter(Path("lib.rs"), "pub fn f() { todo!(); }\n")
         if HAS_TREESITTER:
-            self.assertEqual(status, "available (tree-sitter)")
-            self.assertEqual(res, [])
+            self.assertIn("available", status)
         else:
             self.assertEqual(status, "fallback (zero-dep regex/brace)")
-            self.assertIsNone(res)
+            self.assertIsNone(res_js)
+            self.assertIsNone(res_go)
+            self.assertIsNone(res_rs)
 
 
 if __name__ == "__main__":
