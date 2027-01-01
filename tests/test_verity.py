@@ -86,6 +86,16 @@ def risky():
     except Exception:
         pass
 
+def risky_return():
+    try:
+        return load_items()
+    except Exception:
+        return []
+
+def bad_default(items=[]):
+    items.append(1)
+    return items
+
 def stubby():
     raise NotImplementedError("todo")
 
@@ -100,7 +110,9 @@ def debugging():
 '''
         findings, _ = analyze_python_file(Path("src/app.py"), code)
         rules = {f.rule_id for f in findings}
-        self.assertIn("silent-except", rules)
+        silent_lines = [f.line for f in findings if f.rule_id == "silent-except"]
+        self.assertEqual(len(silent_lines), 2)
+        self.assertIn("mutable-default-arg", rules)
         self.assertIn("stub-implementation", rules)
         self.assertIn("unreachable-code", rules)
         self.assertIn("debug-leftover", rules)
@@ -236,6 +248,14 @@ def b():
             (root / "app.js").write_text("export const x = 1;\n", encoding="utf-8")
             collected = collect_files(root, ScanConfig())
             self.assertEqual([p.name for p in collected], ["app.js"])
+
+    def test_init_creates_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = main(["init", tmp])
+            self.assertEqual(rc, 0)
+            self.assertTrue((Path(tmp) / ".verity.toml").is_file())
 
 
 if __name__ == "__main__":

@@ -11,6 +11,9 @@ Zero external dependencies. Runs locally, as a pre-commit hook, or in CI (JSON &
 ## Quickstart
 
 ```bash
+# Create a starter .verity.toml
+verity init
+
 # Scan a directory
 python -m verity.cli scan .
 
@@ -43,7 +46,8 @@ You can also suppress specific lines inline with `# verity: ignore` or `# verity
 | `mock-only-test` | fake-green-test | `warn` | Test only asserts on mock calls without verifying real output/state |
 | `over-mocked-test` | fake-green-test | `warn` | Test exceeds `--max-mocks` threshold (default: 3) |
 | `skipped-test` | fake-green-test | `warn` | `@pytest.mark.skip`, `pytest.skip()`, `it.skip`, `xit` |
-| `silent-except` | code-debt | `error` | Broad `except Exception: pass` or empty `catch {}` |
+| `silent-except` | code-debt | `error` | Broad `except Exception: pass` / `return None`/`[]` or empty `catch {}` |
+| `mutable-default-arg` | code-debt | `warn` | Python function with mutable default (`[]`, `{}`, `set()`) |
 | `debug-leftover` | code-debt | `error` | `breakpoint()`, `pdb.set_trace()`, `debugger;` |
 | `duplicate-logic` | code-debt | `warn` | Structurally identical functions (Python AST & JS/TS normalized hash) |
 | `stub-implementation` | code-debt | `warn` | Functions with only `pass`, `...`, `NotImplementedError`, or empty `{}` |

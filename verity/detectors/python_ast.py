@@ -74,6 +74,26 @@ def _is_trivial_body(stmts: list[ast.stmt]) -> bool:
     return False
 
 
+def _is_silent_except_body(stmts: list[ast.stmt]) -> bool:
+    if _is_trivial_body(stmts):
+        return True
+    meaningful = [
+        s for s in stmts
+        if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str))
+    ]
+    if len(meaningful) == 1 and isinstance(meaningful[0], ast.Return):
+        val = meaningful[0].value
+        if val is None:
+            return True
+        if isinstance(val, ast.Constant) and val.value in (None, False):
+            return True
+        if isinstance(val, (ast.List, ast.Dict, ast.Set)) and not (
+            getattr(val, "elts", None) or getattr(val, "keys", None)
+        ):
+            return True
+    return False
+
+
 def _has_decorator(node: ast.FunctionDef | ast.AsyncFunctionDef, names: set[str]) -> bool:
     for dec in node.decorator_list:
         dumped = ast.dump(dec)
@@ -176,7 +196,7 @@ def analyze_python_file(
             is_broad = node.type is None or (
                 isinstance(node.type, ast.Name) and node.type.id in {"Exception", "BaseException"}
             )
-            if is_broad and _is_trivial_body(node.body):
+            if is_broad and _is_silent_except_body(node.body):
                 findings.append(
                     Finding(
                         rule_id="silent-except",
@@ -184,7 +204,7 @@ def analyze_python_file(
                         category="code-debt",
                         file=file_str,
                         line=node.lineno,
-                        message="Broad exception handler silently swallows errors with pass/...",
+                        message="Broad exception handler silently swallows errors without logging or re-raising.",
                         suggestion="Log the error, handle a specific exception type, or re-raise.",
                         snippet=_get_line_snippet(lines, node.lineno),
                     )
@@ -215,6 +235,22 @@ def analyze_python_file(
 
         # 4. Function-level checks
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for default in [*node.args.defaults, *[d for d in node.args.kw_defaults if d is not None]]:
+                if isinstance(default, (ast.List, ast.Dict, ast.Set)):
+                    findings.append(
+                        Finding(
+                            rule_id="mutable-default-arg",
+                            severity=Severity.WARN,
+                            category="code-debt",
+                            file=file_str,
+                            line=node.lineno,
+                            message=f"Function `{node.name}` uses a mutable default argument (`[]`/`{{}}`/`set()`).",
+                            suggestion="Default to `None` and initialize inside the function body.",
+                            snippet=_get_line_snippet(lines, node.lineno),
+                        )
+                    )
+                    break
+
             is_test_fn = in_test_file and node.name.startswith("test_")
 
             if not is_test_fn and not path.suffix == ".pyi":

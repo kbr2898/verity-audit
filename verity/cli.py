@@ -164,12 +164,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated rule IDs to ignore (e.g. stub-implementation,over-mocked-test)",
     )
     scan_p.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
+
+    init_p = subparsers.add_parser("init", help="Create a starter .verity.toml in the target directory")
+    init_p.add_argument("path", nargs="?", default=".", help="Directory to initialize (default: .)")
+    init_p.add_argument("--force", action="store_true", help="Overwrite existing .verity.toml")
     return parser
+
+
+_STARTER_CONFIG = """[verity]
+max_mocks_per_test = 3
+ignore_rules = []
+exclude = []
+"""
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "init":
+        target_dir = Path(args.path).resolve()
+        if not target_dir.is_dir():
+            print(f"Error: directory does not exist: {target_dir}", file=sys.stderr)
+            return 2
+        cfg_path = target_dir / ".verity.toml"
+        if cfg_path.exists() and not args.force:
+            print(f"Already exists: {cfg_path} (use --force to overwrite)")
+            return 0
+        cfg_path.write_text(_STARTER_CONFIG, encoding="utf-8")
+        print(f"Created {cfg_path}")
+        return 0
 
     if args.command == "scan":
         target = Path(args.path).resolve()
