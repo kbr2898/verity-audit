@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "verity-audit"
-version = "0.2.0"
+version = "0.3.0"
 description = "Static & AST auditor for AI-generated code debt and fake-green tests"
 readme = "README.md"
 license = { text = "MIT" }

@@ -47,6 +47,13 @@ verity scan . --format html > verity-report.html
 # Safely remove debugger leftovers (breakpoint(), debugger;)
 verity fix . --dry-run
 verity fix .
+
+# Snapshot legacy debt into a baseline and fail only on NEW issues
+verity baseline .
+verity scan . --baseline .verity-baseline.json --fail-on error
+
+# Watch directory live while coding or running AI agents
+verity watch .
 ```
 
 ## Use With Any AI Coding Agent (MCP & `AGENTS.md`)
@@ -56,6 +63,9 @@ Verity includes a built-in, zero-dependency **MCP stdio server** (`verity mcp`) 
 ```bash
 # Print drop-in AGENTS.md / .cursorrules instructions and MCP config
 verity agent-setup
+
+# Or write AGENTS.md, .cursorrules, and CLAUDE.md directly into your repo
+verity agent-setup --write . --target all
 
 # Or run the MCP server directly
 verity mcp
@@ -84,6 +94,7 @@ Suppress specific lines inline with `# verity: ignore` or `# verity: ignore[sile
 | Rule ID | Category | Severity | What it catches |
 |---|---|---|---|
 | `no-assertions` | fake-green-test | `error` | Test function with 0 assertions (Python, JS/TS, Go, Rust, JVM/C#) |
+| `empty-test-file` | fake-green-test | `warn` | Test file contains zero test functions (Python, JS/TS) |
 | `tautological-assert` | fake-green-test | `error` | `assert True`, `assert x == x`, `expect(true).toBe(true)` |
 | `swallowed-test-error` | fake-green-test | `error` | `try/except: pass` or empty `catch {}` inside a test |
 | `weak-assert-only` | fake-green-test | `warn` | Test only checks `is not None` / `toBeDefined()` without value assertions |

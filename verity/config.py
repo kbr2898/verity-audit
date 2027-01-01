@@ -48,6 +48,7 @@ class ScanConfig:
     ignore_dirs: set[str] = field(default_factory=lambda: set(DEFAULT_IGNORE_DIRS))
     exclude_globs: list[str] = field(default_factory=list)
     custom_rules: list[CustomRule] = field(default_factory=list)
+    severity_overrides: dict[str, Severity] = field(default_factory=dict)
 
 
 def _parse_simple_toml(raw: str) -> dict[str, Any]:
@@ -155,6 +156,11 @@ def load_config(start_dir: Path) -> ScanConfig:
         cfg.ignore_dirs.update(str(d).strip() for d in verity_sec["ignore_dirs"] if str(d).strip())
     if isinstance(verity_sec.get("exclude"), list):
         cfg.exclude_globs = [str(g).strip() for g in verity_sec["exclude"] if str(g).strip()]
+    if isinstance(verity_sec.get("severity_overrides"), dict):
+        for k, v in verity_sec["severity_overrides"].items():
+            sv = str(v).lower().strip()
+            if sv in {"error", "warn", "info"}:
+                cfg.severity_overrides[str(k).strip()] = Severity(sv)
     cfg.custom_rules = _build_custom_rules(verity_sec.get("custom_rules"))
 
     return cfg

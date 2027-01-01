@@ -191,7 +191,9 @@ def analyze_js_ts_file(
         )
 
     # Assertion-less, weak-assert-only & over-mocked tests
+    js_test_count = 0
     for m in _TEST_CALL_RE.finditer(source):
+        js_test_count += 1
         test_name = m.group(3)
         line = _line_of_offset(source, m.start())
         brace_idx = source.find("{", m.end())
@@ -244,5 +246,18 @@ def analyze_js_ts_file(
                     snippet=lines[line - 1].strip() if line <= len(lines) else "",
                 )
             )
+
+    if js_test_count == 0 and (".test." in path.name.lower() or ".spec." in path.name.lower()):
+        findings.append(
+            Finding(
+                rule_id="empty-test-file",
+                severity=Severity.WARN,
+                category="fake-green-test",
+                file=file_str,
+                line=1,
+                message=f"Test file `{path.name}` contains zero `it(...)` or `test(...)` blocks.",
+                suggestion="Add test cases or remove the empty test file.",
+            )
+        )
 
     return findings, fingerprints

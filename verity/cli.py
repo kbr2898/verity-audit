@@ -3,9 +3,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 from verity import __version__
+from verity.baseline import load_baseline, save_baseline
 from verity.config import load_config
 from verity.fixer import apply_safe_fixes
 from verity.mcp_server import serve_stdio
@@ -59,6 +61,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="With --diff/--staged/--base, report findings across the entire changed file",
     )
     scan_p.add_argument(
+        "--baseline",
+        default=None,
+        help="Path to baseline JSON file; suppresses pre-existing baselined findings",
+    )
+    scan_p.add_argument(
         "--format",
         choices=["text", "json", "sarif", "html"],
         default="text",
@@ -83,6 +90,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scan_p.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
 
+    base_p = subparsers.add_parser("baseline", help="Snapshot existing findings into .verity-baseline.json")
+    base_p.add_argument("path", nargs="?", default=".", help="Directory to baseline (default: .)")
+    base_p.add_argument("-o", "--output", default=".verity-baseline.json", help="Output baseline file")
+
+    watch_p = subparsers.add_parser("watch", help="Watch a directory and re-scan modified files live")
+    watch_p.add_argument("path", nargs="?", default=".", help="Directory to watch (default: .)")
+    watch_p.add_argument("--interval", type=float, default=1.0, help="Poll interval in seconds (default: 1.0)")
+
     fix_p = subparsers.add_parser("fix", help="Safely remove debugger leftovers (breakpoint(), debugger;)")
     fix_p.add_argument("path", nargs="?", default=".", help="File or directory to fix (default: .)")
     fix_p.add_argument("--dry-run", action="store_true", help="Preview fixes without modifying files")
@@ -95,8 +110,64 @@ def build_parser() -> argparse.ArgumentParser:
     rules_p.add_argument("--format", choices=["text", "json"], default="text", help="Output format")
 
     subparsers.add_parser("mcp", help="Start Verity as a stdio MCP server for AI coding agents")
-    subparsers.add_parser("agent-setup", help="Print drop-in instructions and MCP config for AI agents")
+
+    agent_p = subparsers.add_parser("agent-setup", help="Print or write drop-in AI agent instructions")
+    agent_p.add_argument("--write", default=None, help="Directory to write AGENTS.md / .cursorrules into")
+    agent_p.add_argument(
+        "--target",
+        choices=["agents", "cursor", "claude", "all"],
+        default="agents",
+        help="Which agent instruction file(s) to write with --write",
+    )
     return parser
+
+
+def _write_agent_files(dest_dir: Path, target: str) -> list[Path]:
+    mapping = {
+        "agents": ["AGENTS.md"],
+        "cursor": [".cursorrules"],
+        "claude": ["CLAUDE.md"],
+        "all": ["AGENTS.md", ".cursorrules", "CLAUDE.md"],
+    }
+    written: list[Path] = []
+    for fname in mapping[target]:
+        p = dest_dir / fname
+        existing = p.read_text(encoding="utf-8") if p.exists() else ""
+        if "Verity Quality Gate" not in existing:
+            sep = "\n\n" if existing and not existing.endswith("\n\n") else ""
+            p.write_text(existing + sep + _AGENT_SNIPPET, encoding="utf-8")
+        written.append(p)
+    return written
+
+
+def _run_watch(target: Path, interval: float) -> int:
+    config = load_config(target)
+    use_color = sys.stdout.isatty()
+    mtimes: dict[Path, float] = {}
+    for p in collect_files(target, config):
+        try:
+            mtimes[p] = p.stat().st_mtime
+        except OSError:
+            pass
+
+    print(f"Watching {len(mtimes)} file(s) in {target} (Ctrl+C to stop)...")
+    try:
+        while True:
+            time.sleep(interval)
+            changed: list[Path] = []
+            for p in collect_files(target, config):
+                try:
+                    mt = p.stat().st_mtime
+                except OSError:
+                    continue
+                if mtimes.get(p) != mt:
+                    mtimes[p] = mt
+                    changed.append(p)
+            if changed:
+                res = scan_files(changed, config)
+                print(format_text(res, use_color))
+    except KeyboardInterrupt:
+        return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -107,6 +178,15 @@ def main(argv: list[str] | None = None) -> int:
         return serve_stdio()
 
     if args.command == "agent-setup":
+        if args.write:
+            dest = Path(args.write).resolve()
+            if not dest.is_dir():
+                print(f"Error: directory does not exist: {dest}", file=sys.stderr)
+                return 2
+            written = _write_agent_files(dest, args.target)
+            for p in written:
+                print(f"Updated {p}")
+            return 0
         print(_AGENT_SNIPPET)
         return 0
 
@@ -129,6 +209,28 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         cfg_path.write_text(_STARTER_CONFIG, encoding="utf-8")
         print(f"Created {cfg_path}")
+        return 0
+
+    if args.command == "watch":
+        target = Path(args.path).resolve()
+        if not target.exists():
+            print(f"Error: path does not exist: {target}", file=sys.stderr)
+            return 2
+        return _run_watch(target, args.interval)
+
+    if args.command == "baseline":
+        target = Path(args.path).resolve()
+        if not target.exists():
+            print(f"Error: path does not exist: {target}", file=sys.stderr)
+            return 2
+        config = load_config(target)
+        files = collect_files(target, config)
+        result = scan_files(files, config)
+        out_path = Path(args.output)
+        if not out_path.is_absolute():
+            out_path = (target if target.is_dir() else target.parent) / out_path
+        count = save_baseline(out_path, result.findings, target if target.is_dir() else target.parent)
+        print(f"Saved {count} finding fingerprint(s) to {out_path}")
         return 0
 
     if args.command == "fix":
@@ -157,11 +259,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.ignore:
             config.ignore_rules.update(r.strip() for r in args.ignore.split(",") if r.strip())
 
+        root_dir = target if target.is_dir() else target.parent
+        baseline_set: set[str] | None = None
+        if args.baseline:
+            bp = Path(args.baseline)
+            if not bp.is_absolute():
+                bp = root_dir / bp
+            baseline_set = load_baseline(bp)
+
         changed_lines: dict[Path, set[int]] | None = None
         try:
             if args.staged or args.diff or args.base:
-                repo_root = target if target.is_dir() else target.parent
-                diff_map = get_git_changed_lines(repo_root, staged=args.staged, base=args.base)
+                diff_map = get_git_changed_lines(root_dir, staged=args.staged, base=args.base)
                 files = sorted(diff_map.keys())
                 if not args.whole_file:
                     changed_lines = diff_map
@@ -171,7 +280,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
 
-        result = scan_files(files, config, changed_lines=changed_lines)
+        result = scan_files(
+            files,
+            config,
+            changed_lines=changed_lines,
+            baseline=baseline_set,
+            root=root_dir,
+        )
 
         if args.format == "json":
             print(format_json(result))

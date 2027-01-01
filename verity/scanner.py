@@ -6,6 +6,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from verity.baseline import filter_baselined
 from verity.config import ScanConfig
 from verity.custom_rules import run_custom_rules
 from verity.detectors.duplicates import find_duplicate_functions
@@ -186,6 +187,8 @@ def scan_files(
     files: list[Path],
     config: ScanConfig | None = None,
     changed_lines: dict[Path, set[int]] | None = None,
+    baseline: set[str] | None = None,
+    root: Path | None = None,
 ) -> ScanResult:
     cfg = config or ScanConfig()
     all_findings: list[Finding] = []
@@ -258,7 +261,13 @@ def scan_files(
             allowed_lines = changed_lines.get(Path(f.file).resolve())
             if allowed_lines is not None and f.line not in allowed_lines:
                 continue
+        if f.rule_id in cfg.severity_overrides:
+            from dataclasses import replace
+            f = replace(f, severity=cfg.severity_overrides[f.rule_id])
         filtered.append(f)
+
+    if baseline:
+        filtered = filter_baselined(filtered, baseline, root or Path.cwd())
 
     severity_order = {Severity.ERROR: 0, Severity.WARN: 1, Severity.INFO: 2}
     filtered.sort(key=lambda f: (severity_order[f.severity], f.file, f.line))

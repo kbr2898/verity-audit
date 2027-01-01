@@ -189,6 +189,7 @@ def analyze_python_file(
         return findings, fingerprints
 
     in_test_file = is_test_file(path)
+    test_fn_count = 0
 
     for node in ast.walk(tree):
         # 1. Silent exception swallowing (anywhere)
@@ -289,7 +290,26 @@ def analyze_python_file(
                         )
 
             if is_test_fn:
+                test_fn_count += 1
                 _analyze_python_test_fn(node, file_str, lines, findings, max_mocks_per_test)
+
+    if (
+        in_test_file
+        and test_fn_count == 0
+        and path.name not in {"conftest.py", "__init__.py"}
+        and (path.name.startswith("test_") or path.name.endswith("_test.py"))
+    ):
+        findings.append(
+            Finding(
+                rule_id="empty-test-file",
+                severity=Severity.WARN,
+                category="fake-green-test",
+                file=file_str,
+                line=1,
+                message=f"Test file `{path.name}` contains zero `test_*` functions.",
+                suggestion="Add actual test functions or remove the empty test file.",
+            )
+        )
 
     return findings, fingerprints
 

@@ -14,6 +14,7 @@ class RuleSpec:
 
 RULES: list[RuleSpec] = [
     RuleSpec("no-assertions", "fake-green-test", "error", "Python, JS/TS, Go, Rust, JVM/C#", "Test function has zero assertions."),
+    RuleSpec("empty-test-file", "fake-green-test", "warn", "Python, JS/TS", "Test file contains zero test functions."),
     RuleSpec("tautological-assert", "fake-green-test", "error", "Python, JS/TS", "Assertion always evaluates to true (e.g. `assert True`, `assert x == x`)."),
     RuleSpec("swallowed-test-error", "fake-green-test", "error", "Python, JS/TS, JVM/C#", "Test catches and swallows exceptions without failing."),
     RuleSpec("weak-assert-only", "fake-green-test", "warn", "Python, JS/TS", "Test only checks existence/truthiness (`is not None`, `toBeDefined()`)."),

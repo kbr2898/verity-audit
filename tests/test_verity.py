@@ -414,6 +414,46 @@ public class AppTest {
                 main(["fix", str(root)])
             self.assertNotIn("breakpoint()", (root / "app.py").read_text(encoding="utf-8"))
 
+    def test_v03_baseline_severity_overrides_empty_test_and_agent_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".verity.toml").write_text(
+                '[verity]\n[verity.severity_overrides]\nstub-implementation = "error"\n',
+                encoding="utf-8",
+            )
+            (root / "test_empty_only.py").write_text("# no tests yet\nx = 1\n", encoding="utf-8")
+            (root / "empty.test.ts").write_text("const helper = () => 1;\n", encoding="utf-8")
+            (root / "stub.py").write_text("def todo():\n    pass\n", encoding="utf-8")
+
+            # Severity override promotes stub-implementation to error -> exit 1
+            rc = main(["scan", str(root), "--fail-on", "error"])
+            self.assertEqual(rc, 1)
+
+            # Save baseline
+            b_buf = io.StringIO()
+            with redirect_stdout(b_buf):
+                b_rc = main(["baseline", str(root)])
+            self.assertEqual(b_rc, 0)
+            self.assertTrue((root / ".verity-baseline.json").is_file())
+
+            # Scan with baseline -> 0 new findings -> exit 0
+            rc_clean = main(["scan", str(root), "--baseline", ".verity-baseline.json", "--fail-on", "warn"])
+            self.assertEqual(rc_clean, 0)
+
+            # Add new debt -> caught despite baseline
+            (root / "new_bad.py").write_text("def x():\n    breakpoint()\n", encoding="utf-8")
+            rc_new = main(["scan", str(root), "--baseline", ".verity-baseline.json", "--fail-on", "error"])
+            self.assertEqual(rc_new, 1)
+
+            # agent-setup --write
+            a_buf = io.StringIO()
+            with redirect_stdout(a_buf):
+                a_rc = main(["agent-setup", "--write", str(root), "--target", "all"])
+            self.assertEqual(a_rc, 0)
+            self.assertTrue((root / "AGENTS.md").is_file())
+            self.assertTrue((root / ".cursorrules").is_file())
+            self.assertTrue((root / "CLAUDE.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
