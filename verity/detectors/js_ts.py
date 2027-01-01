@@ -4,6 +4,7 @@ import hashlib
 import re
 from pathlib import Path
 
+from verity.detectors.common import extract_brace_block as _extract_brace_block
 from verity.detectors.python_ast import FunctionFingerprint
 from verity.models import Finding, Severity
 
@@ -44,34 +45,6 @@ def is_js_test_file(path: Path) -> bool:
 
 def _line_of_offset(source: str, offset: int) -> int:
     return source.count("\n", 0, offset) + 1
-
-
-def _extract_brace_block(source: str, open_brace_idx: int) -> str | None:
-    depth = 0
-    in_str: str | None = None
-    escaped = False
-    for i in range(open_brace_idx, len(source)):
-        ch = source[i]
-        if escaped:
-            escaped = False
-            continue
-        if ch == "\\" and in_str:
-            escaped = True
-            continue
-        if in_str:
-            if ch == in_str:
-                in_str = None
-            continue
-        if ch in ("'", '"', "`"):
-            in_str = ch
-            continue
-        if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return source[open_brace_idx : i + 1]
-    return None
 
 
 def _normalize_js_block(block: str) -> str:

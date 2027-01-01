@@ -8,13 +8,23 @@ from pathlib import Path
 
 from verity.config import ScanConfig
 from verity.detectors.duplicates import find_duplicate_functions
-from verity.detectors.js_ts import analyze_js_ts_file
-from verity.detectors.python_ast import FunctionFingerprint, analyze_python_file
+from verity.detectors.js_ts import analyze_js_ts_file, is_js_test_file
+from verity.detectors.multi_lang import (
+    GO_EXTS,
+    JVM_CS_EXTS,
+    OTHER_CODE_EXTS,
+    RUST_EXTS,
+    analyze_go_file,
+    analyze_jvm_cs_file,
+    analyze_rust_file,
+    scan_universal_rules,
+)
+from verity.detectors.python_ast import FunctionFingerprint, analyze_python_file, is_test_file
 from verity.models import Finding, Severity
 
 PYTHON_EXTS = {".py", ".pyi"}
 JS_TS_EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
-SUPPORTED_EXTS = PYTHON_EXTS | JS_TS_EXTS
+SUPPORTED_EXTS = PYTHON_EXTS | JS_TS_EXTS | GO_EXTS | RUST_EXTS | JVM_CS_EXTS | OTHER_CODE_EXTS
 
 _SUPPRESS_RE = re.compile(r"(?:#|//)\s*verity:\s*ignore(?:\[([^\]]+)\])?", re.IGNORECASE)
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -148,13 +158,28 @@ def scan_files(
                 path, source, max_mocks_per_test=cfg.max_mocks_per_test
             )
             all_findings.extend(findings)
+            all_findings.extend(scan_universal_rules(path, source, is_test=is_test_file(path)))
             all_fingerprints.extend(fps)
         elif ext in JS_TS_EXTS:
             findings, fps = analyze_js_ts_file(
                 path, source, max_mocks_per_test=cfg.max_mocks_per_test
             )
             all_findings.extend(findings)
+            all_findings.extend(scan_universal_rules(path, source, is_test=is_js_test_file(path)))
             all_fingerprints.extend(fps)
+        elif ext in GO_EXTS:
+            findings, fps = analyze_go_file(path, source)
+            all_findings.extend(findings)
+            all_fingerprints.extend(fps)
+        elif ext in RUST_EXTS:
+            findings, fps = analyze_rust_file(path, source)
+            all_findings.extend(findings)
+            all_fingerprints.extend(fps)
+        elif ext in JVM_CS_EXTS:
+            all_findings.extend(analyze_jvm_cs_file(path, source))
+        elif ext in OTHER_CODE_EXTS:
+            is_t = "test" in path.name.lower() or "spec" in path.name.lower()
+            all_findings.extend(scan_universal_rules(path, source, is_test=is_t))
 
     all_findings.extend(find_duplicate_functions(all_fingerprints))
 

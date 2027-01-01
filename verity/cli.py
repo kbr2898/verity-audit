@@ -7,6 +7,7 @@ from pathlib import Path
 
 from verity import __version__
 from verity.config import load_config
+from verity.mcp_server import serve_stdio
 from verity.models import Severity
 from verity.scanner import ScanResult, collect_files, get_git_changed_lines, scan_files
 
@@ -168,6 +169,9 @@ def build_parser() -> argparse.ArgumentParser:
     init_p = subparsers.add_parser("init", help="Create a starter .verity.toml in the target directory")
     init_p.add_argument("path", nargs="?", default=".", help="Directory to initialize (default: .)")
     init_p.add_argument("--force", action="store_true", help="Overwrite existing .verity.toml")
+
+    subparsers.add_parser("mcp", help="Start Verity as a stdio MCP server for AI coding agents")
+    subparsers.add_parser("agent-setup", help="Print drop-in instructions and MCP config for AI agents")
     return parser
 
 
@@ -177,10 +181,37 @@ ignore_rules = []
 exclude = []
 """
 
+_AGENT_SNIPPET = """## Verity Quality Gate (For AI Coding Agents)
+Before finishing any code or test edit, run:
+```bash
+verity scan . --diff --fail-on error
+```
+Fix any `no-assertions`, `tautological-assert`, `weak-assert-only`, `mock-only-test`, `silent-except`, or `hardcoded-secret` findings before reporting completion.
+
+### MCP Server Config (Claude Code, Cursor, Antigravity, Windsurf, Codex)
+```json
+{
+  "mcpServers": {
+    "verity": {
+      "command": "verity",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+"""
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "mcp":
+        return serve_stdio()
+
+    if args.command == "agent-setup":
+        print(_AGENT_SNIPPET)
+        return 0
 
     if args.command == "init":
         target_dir = Path(args.path).resolve()

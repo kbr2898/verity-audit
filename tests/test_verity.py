@@ -258,5 +258,103 @@ def b():
             self.assertTrue((Path(tmp) / ".verity.toml").is_file())
 
 
+class TestMultiLanguageAndMCP(unittest.TestCase):
+    def test_go_rust_jvm_and_secrets(self) -> None:
+        go_test = '''
+package main
+import "testing"
+
+func TestEmpty(t *testing.T) {
+    x := 1 + 1
+    _ = x
+}
+
+func TestSkipped(t *testing.T) {
+    t.Skip("later")
+}
+'''
+        go_src = '''
+package main
+func Run() {
+    if err != nil {
+    }
+    panic("not implemented")
+}
+'''
+        rust_src = '''
+#[test]
+fn empty_rust_test() {
+    let x = 1;
+}
+
+#[test]
+#[ignore]
+fn ignored_rust_test() {
+    assert_eq!(1, 1);
+}
+
+pub fn unfin() {
+    todo!();
+}
+'''
+        java_test = '''
+public class AppTest {
+    @Disabled
+    @Test
+    public void testNothing() {
+        int x = 1;
+    }
+}
+'''
+        py_secret = 'API_KEY = "AKIA1234567890ABCDEF"\n'
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = []
+            for name, content in [
+                ("main_test.go", go_test),
+                ("main.go", go_src),
+                ("lib.rs", rust_src),
+                ("AppTest.java", java_test),
+                ("config.py", py_secret),
+            ]:
+                p = root / name
+                p.write_text(content, encoding="utf-8")
+                files.append(p)
+
+            result = scan_files(files, ScanConfig())
+            rules = {f.rule_id for f in result.findings}
+            self.assertIn("no-assertions", rules)
+            self.assertIn("skipped-test", rules)
+            self.assertIn("silent-except", rules)
+            self.assertIn("stub-implementation", rules)
+            self.assertIn("hardcoded-secret", rules)
+
+    def test_mcp_server_rpc(self) -> None:
+        from verity.mcp_server import handle_rpc_request
+
+        init_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertIsNotNone(init_resp)
+        self.assertEqual(init_resp["result"]["serverInfo"]["name"], "verity")
+
+        list_resp = handle_rpc_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        tool_names = {t["name"] for t in list_resp["result"]["tools"]}
+        self.assertIn("verity_scan", tool_names)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "test_bad.py"
+            p.write_text("def test_x():\n    pass\n", encoding="utf-8")
+            call_resp = handle_rpc_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "verity_scan", "arguments": {"path": tmp}},
+                }
+            )
+            data = json.loads(call_resp["result"]["content"][0]["text"])
+            self.assertEqual(data["summary"]["errors"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
